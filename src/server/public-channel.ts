@@ -82,6 +82,19 @@ export interface PublicChannel {
    * end: the format and the cap need the whole text, and a piece already sent cannot be taken back.
    */
   turn(key: string, prompt: string, onText?: (text: string) => void): Promise<string>;
+  /**
+   * Appends a message to the customer's session without a turn. While an operator has the
+   * conversation no turn runs, so without this the customer's messages and the operator's answers
+   * never reach the session, and the agent picks up afterwards as if they had never happened.
+   * Call it inside `enqueue`, like `turn`, so it lands in order.
+   */
+  note(key: string, message: NotedMessage): Promise<void>;
+}
+
+/** What a note records: the customer (`user`) or our side — the operator — (`assistant`). */
+export interface NotedMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
 /**
@@ -169,6 +182,12 @@ export function createPublicChannel(
       const reply = capReply(formatReply(response, format), maxReplyChars);
       if (reply) onText?.(reply);
       return reply;
+    },
+
+    async note(key, { role, content }) {
+      const session = loadOrCreateSession(key);
+      session.messages.push({ role, content });
+      persistSession(key, session);
     },
   };
 }
