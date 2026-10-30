@@ -185,6 +185,9 @@ export function createWhatsAppChannel(
 
     if (status === "human") {
       waLog(`✗ not answering ${maskMessageId(msg.id)} from ${maskNumber(from)}: an operator has this conversation`);
+      // So the agent knows what was asked when the operator hands the conversation back. Text only:
+      // an image has no body to note, and the operator sees it in the store anyway.
+      if (msg.type === "text" && msg.body.trim()) await channel.note(from, { role: "user", content: msg.body });
       return;
     }
 

@@ -93,6 +93,9 @@ describe("WhatsApp channel → replica", () => {
     expect(agent.streamTurn).not.toHaveBeenCalled();
     expect(sent).toEqual([]);
     expect(replica.recordReply).not.toHaveBeenCalled();
+    // In the session too: when the operator hands it back, the agent must know what was asked.
+    const stored = JSON.parse(fs.readFileSync(path.join(ws, ".rei", "sessions", "wa-5491100001234.json"), "utf8"));
+    expect(stored.messages).toEqual([{ role: "user", content: "hola" }]);
   });
 
   it("a non-text message is recorded, and so is the canned answer the customer got", async () => {
