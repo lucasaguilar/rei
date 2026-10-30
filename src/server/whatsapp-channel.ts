@@ -20,9 +20,7 @@ import { createPublicChannel, isSlashCommand, type PublicChannel } from "./publi
 import { createWhatsAppReplica, type WhatsAppReplica } from "./whatsapp-replica.js";
 import { createBackendApi } from "./backend-api.js";
 import { sendWhatsAppText } from "./whatsapp-send.js";
-
-/** 24 hours in seconds — Meta's reply window. */
-const REPLY_WINDOW_S = 24 * 3600;
+import { createReplyWindow, REPLY_WINDOW_S } from "./whatsapp-window.js";
 
 /**
  * Sends a reply and records it in the replica — only when it was delivered: the replica shows
@@ -63,9 +61,13 @@ export function createWhatsAppChannel(
   const channel = createPublicChannel(agent, workspacePath, "wa", "whatsapp");
   const perMinute = turnsPerMinute();
   const rateCheck = createRateLimiter(perMinute);
+  const replyWindow = createReplyWindow(workspacePath);
 
   const handleInbound = async (msg: WhatsAppInbound): Promise<void> => {
     const from = msg.from;
+    // Before every filter: whatever REI does with this message, it moved Meta's window, and an
+    // operator's message is sent only inside it.
+    replyWindow.record(from, msg.timestamp);
 
     // Before anything that costs: a flood from one number must not become a flood of turns.
     const rate = rateCheck(from);

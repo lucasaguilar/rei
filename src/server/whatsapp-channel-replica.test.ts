@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createWhatsAppChannel } from "./whatsapp-channel.js";
+import { createReplyWindow } from "./whatsapp-window.js";
 import type { WhatsAppReplica } from "./whatsapp-replica.js";
 import type { ConversationStatus } from "./backend-api.js";
 import type { WhatsAppInbound } from "./whatsapp-webhook.js";
@@ -96,6 +97,16 @@ describe("WhatsApp channel → replica", () => {
     // In the session too: when the operator hands it back, the agent must know what was asked.
     const stored = JSON.parse(fs.readFileSync(path.join(ws, ".rei", "sessions", "wa-5491100001234.json"), "utf8"));
     expect(stored.messages).toEqual([{ role: "user", content: "hola" }]);
+  });
+
+  it("every inbound opens the reply window, even one REI does not answer", async () => {
+    // An operator's message is sent only inside the window, and a customer writing to an operator
+    // (or with an image) moved Meta's window just the same.
+    mockGraph();
+
+    await createWhatsAppChannel(mockAgent("x"), ws, fakeReplica("human")).handleInbound!(msg());
+
+    expect(createReplyWindow(ws).isOpen("5491100001234")).toBe(true);
   });
 
   it("a non-text message is recorded, and so is the canned answer the customer got", async () => {
