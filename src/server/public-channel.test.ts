@@ -189,6 +189,40 @@ describe("createPublicChannel", () => {
     await second;
     expect(order).toEqual(["first", "second"]);
   });
+
+  it("notes what happened while an operator had the conversation, without running a turn", async () => {
+    const { agent } = mockAgent();
+    const channel = createPublicChannel(agent, ws, "wa", "whatsapp");
+
+    // A customer REI never answered: the note starts the session.
+    await channel.note("5490000000000", { role: "user", content: "¿tienen envío?" });
+    await channel.note("5490000000000", { role: "assistant", content: "Sí, a todo el país." });
+
+    expect(agent.streamTurn).not.toHaveBeenCalled();
+    const stored = JSON.parse(fs.readFileSync(sessionFile("wa-5490000000000"), "utf8"));
+    expect(stored.messages).toEqual([
+      { role: "user", content: "¿tienen envío?" },
+      { role: "assistant", content: "Sí, a todo el país." },
+    ]);
+  });
+
+  it("gives the next turn the noted exchange as context", async () => {
+    // When the operator hands the conversation back, the agent must know what was already said.
+    const { agent, turns } = mockAgent();
+    const channel = createPublicChannel(agent, ws, "web", "plain");
+
+    await channel.turn("abc", "hola");
+    await channel.note("abc", { role: "user", content: "quiero hablar con alguien" });
+    await channel.note("abc", { role: "assistant", content: "Hola, soy del equipo." });
+    await channel.turn("abc", "gracias");
+
+    expect(turns[1].session.messages.map((m) => m.content)).toEqual([
+      "hola",
+      "ok",
+      "quiero hablar con alguien",
+      "Hola, soy del equipo.",
+    ]);
+  });
 });
 
 describe("isSlashCommand", () => {
