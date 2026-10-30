@@ -15,6 +15,7 @@ const SESSION = "3f2b9c1e-0000-4000-8000-000000000001";
 /** `reply` may come in pieces, the way a model writes it; the turn returns them joined. */
 function fakeChannel(reply: string | string[] = "¡Hola!") {
   const turns: Array<{ key: string; prompt: string }> = [];
+  const notes: Array<{ key: string; role: string; content: string }> = [];
   const pieces = Array.isArray(reply) ? reply : [reply];
   const channel: PublicChannel = {
     enqueue: async (_key, task) => task(),
@@ -23,8 +24,9 @@ function fakeChannel(reply: string | string[] = "¡Hola!") {
       for (const p of pieces) onText?.(p);
       return pieces.join("");
     }),
+    note: async (key, { role, content }) => void notes.push({ key, role, content }),
   };
-  return { channel, turns };
+  return { channel, turns, notes };
 }
 
 function fakeReplica(status: ConversationStatus | null = "assistant") {
@@ -81,7 +83,7 @@ describe("createWebChannel", () => {
   });
 
   it("stays silent when an operator has the conversation, but the message was recorded", async () => {
-    const { channel, turns } = fakeChannel();
+    const { channel, turns, notes } = fakeChannel();
     const { replica, inbound } = fakeReplica("human");
 
     const result = await createWebChannel(channel, replica).handleMessage(message());
@@ -89,6 +91,8 @@ describe("createWebChannel", () => {
     expect(result).toEqual({ status: 200, body: { reply: null, status: "human" } });
     expect(turns).toHaveLength(0);
     expect(inbound).toHaveLength(1);
+    // In the session too: when the operator hands it back, the agent must know what was asked.
+    expect(notes).toEqual([{ key: SESSION, role: "user", content: "hola" }]);
   });
 
   it("refuses slash commands without running a turn — a visitor must not drive the agent", async () => {

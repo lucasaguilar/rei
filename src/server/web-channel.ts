@@ -115,6 +115,8 @@ export function createWebChannel(
 
     if (status === "human") {
       webLog(`✗ not answering ${who}: an operator has this conversation`);
+      // So the agent knows what was asked when the operator hands the conversation back.
+      await channel.note(sessionId, { role: "user", content });
       return { status: 200, body: { reply: null, status: "human" } };
     }
 
