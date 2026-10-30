@@ -18,6 +18,7 @@ import {
 import { createWhatsAppChannel } from "./server/whatsapp-channel.js";
 import { createWebChannelFor } from "./server/web-channel.js";
 import { describeWebChannel, handleWebChannelRequest, isWebChannelRequest } from "./server/web-http.js";
+import { createWebEvents } from "./server/web-events.js";
 import { describePublicPersona, resolvePublicPersona } from "./server/public-persona.js";
 import { REI_LOGO } from "./cli/rei-logo.js";
 import {
@@ -107,6 +108,9 @@ async function startServer() {
   // limiter live in this object, and a fresh one per webhook enforced none of them.
   const whatsappChannel = createWhatsAppChannel(agent, WORKSPACE_PATH);
   const webChannel = createWebChannelFor(agent, WORKSPACE_PATH);
+  // The pages listening for messages they did not ask for (an operator's): one registry, or what is
+  // published from one request never reaches a stream opened by another.
+  const webEvents = createWebEvents();
 
   // Connect configured MCP servers so their tools are available to every turn.
   // Best-effort: per-server failures are swallowed by the registry.
@@ -157,7 +161,7 @@ async function startServer() {
     // check: a page in a visitor's browser cannot hold the owner's token. Its gates (site key,
     // origins, session id, rate limits) live in web-http.ts.
     if (isWebChannelRequest(req.url)) {
-      await handleWebChannelRequest(req, res, webChannel);
+      await handleWebChannelRequest(req, res, { channel: webChannel, events: webEvents });
       return;
     }
 

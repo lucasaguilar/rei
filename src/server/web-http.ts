@@ -19,6 +19,10 @@
  * same body → the reply as Server-Sent Events (web-sse.ts). The site key travels as
  * `Authorization: Bearer <key>` (the widget's existing header) or `X-Rei-Site-Key`.
  *
+ * `GET /channels/web/events?session_id=…&key=…` is the stream the page keeps open for messages it
+ * did not ask for — an operator's (web-events.ts). EventSource cannot send headers, so there, and
+ * only there, the key comes in the query.
+ *
  * @module rei/server/web-http
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -26,12 +30,14 @@ import { timingSafeEqual } from "node:crypto";
 import { normalizeRoutePath } from "./health.js";
 import { webError, type WebChannel } from "./web-channel.js";
 import { streamWebReply } from "./web-sse.js";
+import type { WebEvents } from "./web-events.js";
 
 type Env = Record<string, string | undefined>;
 
 export const WEB_CHANNEL_PATH = "/channels/web";
 const MESSAGE_PATH = `${WEB_CHANNEL_PATH}/message`;
 const STREAM_PATH = `${WEB_CHANNEL_PATH}/stream`;
+const EVENTS_PATH = `${WEB_CHANNEL_PATH}/events`;
 
 /** A chat message is a few KB at most; the body is read before anything else is checked. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -52,8 +58,8 @@ export function describeWebChannel(env: Env = process.env): string | null {
   if (!env.REI_WEB_SITE_KEY?.trim()) return null;
   const origins = allowedOrigins(env);
   return origins.length > 0
-    ? `Web widget: POST ${MESSAGE_PATH}, ${STREAM_PATH} (origins: ${origins.join(", ")})`
-    : `Web widget: POST ${MESSAGE_PATH}, ${STREAM_PATH} — no browser origin allowed yet; set REI_WEB_ALLOWED_ORIGINS`;
+    ? `Web widget: POST ${MESSAGE_PATH}, ${STREAM_PATH}; GET ${EVENTS_PATH} (origins: ${origins.join(", ")})`
+    : `Web widget: POST ${MESSAGE_PATH}, ${STREAM_PATH}; GET ${EVENTS_PATH} — no browser origin allowed yet; set REI_WEB_ALLOWED_ORIGINS`;
 }
 
 function allowedOrigins(env: Env): string[] {
@@ -109,10 +115,15 @@ function readBody(req: IncomingMessage): Promise<string | null> {
   });
 }
 
+export interface WebRoutes {
+  channel: WebChannel;
+  events: WebEvents;
+}
+
 export async function handleWebChannelRequest(
   req: IncomingMessage,
   res: ServerResponse,
-  channel: WebChannel,
+  { channel, events }: WebRoutes,
   env: Env = process.env,
 ): Promise<void> {
   // The server's own CORS headers name the owner's origin; this route answers the site's.
@@ -125,7 +136,7 @@ export async function handleWebChannelRequest(
     }
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Rei-Site-Key");
   }
 
@@ -136,8 +147,12 @@ export async function handleWebChannelRequest(
   }
 
   const route = normalizeRoutePath(req.url);
+  if (route === EVENTS_PATH && req.method === "GET") {
+    openEventStream(req, res, events, env);
+    return;
+  }
   if ((route !== MESSAGE_PATH && route !== STREAM_PATH) || req.method !== "POST") {
-    refuse(res, 404, `Not Found. Use POST ${MESSAGE_PATH} or ${STREAM_PATH}.`);
+    refuse(res, 404, `Not Found. Use POST ${MESSAGE_PATH} or ${STREAM_PATH}, or GET ${EVENTS_PATH}.`);
     return;
   }
 
@@ -187,4 +202,30 @@ export async function handleWebChannelRequest(
     webError(`✗ request failed: ${err instanceof Error ? err.message : String(err)}`);
     if (!res.headersSent) refuse(res, 500, "Internal error.");
   }
+}
+
+function openEventStream(req: IncomingMessage, res: ServerResponse, events: WebEvents, env: Env): void {
+  const query = new URL(req.url ?? "", "http://localhost").searchParams;
+  if (!sameSecret(query.get("key")?.trim() ?? "", env.REI_WEB_SITE_KEY?.trim() ?? "")) {
+    refuse(res, 401, "Unknown site key.");
+    return;
+  }
+  const sessionId = query.get("session_id") ?? "";
+  if (!SESSION_ID.test(sessionId)) {
+    refuse(res, 400, "session_id must be 1–64 letters, digits, '-' or '_'.");
+    return;
+  }
+  if (!events.open(sessionId, clientIp(req, env), res)) {
+    refuse(res, 429, "Too many open streams.");
+    return;
+  }
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    // A buffering proxy would hold the events until the stream ends — which it never does.
+    "X-Accel-Buffering": "no",
+  });
+  // Sends the headers now: until something is written, the page cannot tell it is connected.
+  res.write(": connected\n\n");
 }

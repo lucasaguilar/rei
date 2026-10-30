@@ -20,6 +20,14 @@ describe("server.ts wires the web channel", () => {
     expect(source.indexOf("createWebChannelFor(")).toBeLessThan(source.indexOf("http.createServer("));
   });
 
+  it("builds the event registry once too, and hands it to the route", () => {
+    // A registry per request would hold only that request's stream: nothing published elsewhere
+    // (an operator's message) could ever reach a page.
+    expect(source.match(/createWebEvents\(/g) ?? []).toHaveLength(1);
+    expect(source.indexOf("createWebEvents(")).toBeLessThan(source.indexOf("http.createServer("));
+    expect(source).toMatch(/handleWebChannelRequest\(req, res, \{ channel: webChannel, events: webEvents \}\)/);
+  });
+
   it("exempts the route from the browser-origin guard", () => {
     const guard = source.slice(source.indexOf("browserRejection &&"), source.indexOf("res.writeHead(browserRejection.status"));
     expect(guard).toContain("isWebChannelRequest(");
