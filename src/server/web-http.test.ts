@@ -3,6 +3,7 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describeWebChannel, handleWebChannelRequest, isWebChannelRequest } from "./web-http.js";
 import type { WebChannel, WebMessage } from "./web-channel.js";
+import { createWebEvents, type WebEvents } from "./web-events.js";
 
 /**
  * The widget's transport. The endpoint is public by nature (the page runs in a stranger's
@@ -20,6 +21,7 @@ let server: http.Server;
 let base: string;
 let received: WebMessage[];
 let env: Record<string, string | undefined>;
+let events: WebEvents;
 
 beforeEach(async () => {
   received = [];
@@ -32,12 +34,14 @@ beforeEach(async () => {
       return { status: 200, body: { reply: "¡Hola!", status: "assistant" } };
     },
   };
-  server = http.createServer((req, res) => void handleWebChannelRequest(req, res, channel, env));
+  events = createWebEvents({ perSession: 1 });
+  server = http.createServer((req, res) => void handleWebChannelRequest(req, res, { channel, events }, env));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  server.closeAllConnections(); // open event streams would hold close() forever
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -157,6 +161,49 @@ describe("handleWebChannelRequest", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     expect(await res.text()).toContain('data: {"chunk":"¡Hola!"}');
     expect(received).toHaveLength(1);
+  });
+
+  it("keeps an event stream open per visitor and delivers what is published to it", async () => {
+    // EventSource cannot send headers: the (public) site key comes in the query.
+    const res = await fetch(`${base}/channels/web/events?session_id=${SESSION}&key=${SITE_KEY}`, {
+      headers: { Origin: ORIGIN },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = decoder.decode((await reader.read()).value); // the opening comment: headers are out
+    expect(events.publish(SESSION, { type: "operator", content: "Hola, soy del equipo" })).toBe(true);
+    while (!text.includes("Hola, soy del equipo")) text += decoder.decode((await reader.read()).value);
+    expect(text).toContain(`data: ${JSON.stringify({ type: "operator", content: "Hola, soy del equipo" })}`);
+    await reader.cancel();
+  });
+
+  it("puts the event stream behind the same gates, and refuses one past the limit", async () => {
+    const open = (query: string, origin = ORIGIN) =>
+      fetch(`${base}/channels/web/events?${query}`, { headers: { Origin: origin } });
+
+    expect((await open(`session_id=${SESSION}&key=nope`)).status).toBe(401);
+    expect((await open(`session_id=${SESSION}`)).status).toBe(401);
+    expect((await open(`session_id=${SESSION}&key=${SITE_KEY}`, "https://evil.example")).status).toBe(403);
+    expect((await open(`session_id=../x&key=${SITE_KEY}`)).status).toBe(400);
+
+    const first = await open(`session_id=${SESSION}&key=${SITE_KEY}`);
+    expect(first.status).toBe(200);
+    expect((await open(`session_id=${SESSION}&key=${SITE_KEY}`)).status).toBe(429);
+    await first.body!.cancel();
+  });
+
+  it("takes the site key from the query only for the event stream", async () => {
+    // Elsewhere a header can carry it, and a key in a URL ends up in logs and history.
+    const res = await fetch(`${base}/channels/web/message?key=${SITE_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ session_id: SESSION, content: "hola" }),
+    });
+    expect(res.status).toBe(401);
   });
 
   it("answers any other path with 404", async () => {
