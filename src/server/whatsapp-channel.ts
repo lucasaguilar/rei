@@ -5,9 +5,10 @@
  * this module keeps only what is Meta's:
  *
  *  - Slash-commands are refused with a WhatsApp reply (the check itself is public-channel's).
- *  - 24h window: Meta only allows replies within 24h of the last inbound; after that the send
- *    would 403, so we skip the agent entirely.
- *  - 4096-char chunking: the Graph API caps text messages at 4096 chars; longer replies are split.
+ *  - 24h window: Meta only allows free-form replies within 24h of the last inbound; after that it
+ *    accepts the send and then fails it (131047, in a status webhook), so we skip the agent.
+ *
+ * Sending (and its 4096-char chunking) is whatsapp-send.ts's.
  *
  * @module rei/server/whatsapp-channel
  */
@@ -18,102 +19,14 @@ import { createRateLimiter, turnsPerMinute } from "./whatsapp-limits.js";
 import { createPublicChannel, isSlashCommand, type PublicChannel } from "./public-channel.js";
 import { createWhatsAppReplica, type WhatsAppReplica } from "./whatsapp-replica.js";
 import { createBackendApi } from "./backend-api.js";
-
-/** WhatsApp Graph API text message limit. */
-const MAX_MESSAGE_CHARS = 4096;
+import { sendWhatsAppText } from "./whatsapp-send.js";
 
 /** 24 hours in seconds — Meta's reply window. */
 const REPLY_WINDOW_S = 24 * 3600;
 
-/** The Graph API base URL (version pinned; bump when Meta deprecates). */
-const GRAPH_BASE = "https://graph.facebook.com/v25.0";
-
-/**
- * Splits text into chunks of at most `max` characters, breaking on newlines when possible to
- * avoid splitting a word mid-character.
- */
-function chunkText(text: string, max: number = MAX_MESSAGE_CHARS): string[] {
-  if (text.length <= max) return [text];
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > max) {
-    // Prefer a newline within the window; fall back to a hard cut.
-    let cut = remaining.lastIndexOf("\n", max);
-    if (cut < max * 0.5) cut = max; // no good newline — hard cut
-    chunks.push(remaining.slice(0, cut));
-    remaining = remaining.slice(cut);
-  }
-  if (remaining.length > 0) chunks.push(remaining);
-  return chunks;
-}
-
-/**
- * The number to SEND to, for a sender's wa_id. Argentine mobiles arrive as 549 + area + number,
- * but Meta's allowed-recipient list holds the same phone as 54 + area + number, so replying to
- * the wa_id fails with 131030 "Recipient phone number not in allowed list" — while Meta's own
- * test messages, sent to the listed form, arrive fine. Only the send uses this: sessions and the
- * allowlist stay keyed by the wa_id exactly as Meta delivered it.
- */
-export function toGraphRecipient(waId: string): string {
-  const ar = /^549(\d{10})$/.exec(waId);
-  return ar ? `54${ar[1]}` : waId;
-}
-
-/**
- * Sends a text message via the WhatsApp Graph API. Returns the message id on success.
- */
-async function sendText(
-  to: string,
-  body: string,
-  accessToken: string,
-  phoneNumberId: string,
-): Promise<string | null> {
-  const url = `${GRAPH_BASE}/${phoneNumberId}/messages`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: toGraphRecipient(to),
-      type: "text",
-      text: { body },
-    }),
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    waError(`Graph API ${res.status} sending to ${maskNumber(to)}: ${errBody.slice(0, 200)}`);
-    return null;
-  }
-  const json = (await res.json()) as { messages?: Array<{ id: string }> };
-  const id = json.messages?.[0]?.id ?? null;
-  waLog(`→ sent ${maskMessageId(id)} to ${maskNumber(to)}`);
-  return id;
-}
-
-/**
- * Sends a (possibly long) reply, chunking at the Graph API limit. Returns the first chunk's Graph
- * id — the one the replica stores — or null when it was not delivered.
- */
-async function sendReply(
-  to: string,
-  text: string,
-  accessToken: string,
-  phoneNumberId: string,
-): Promise<string | null> {
-  let firstId: string | null | undefined;
-  for (const chunk of chunkText(text)) {
-    const id = await sendText(to, chunk, accessToken, phoneNumberId);
-    if (firstId === undefined) firstId = id;
-  }
-  return firstId ?? null;
-}
-
 /**
  * Sends a reply and records it in the replica — only when it was delivered: the replica shows
- * what the customer received, and a failed send is already logged by sendText.
+ * what the customer received, and a failed send is already logged by sendWhatsAppText.
  */
 async function replyAndRecord(
   replica: WhatsAppReplica,
@@ -122,8 +35,8 @@ async function replyAndRecord(
   accessToken: string,
   phoneNumberId: string,
 ): Promise<void> {
-  const id = await sendReply(to, text, accessToken, phoneNumberId);
-  if (id) await replica.recordReply(to, text, id);
+  const sent = await sendWhatsAppText(to, text, accessToken, phoneNumberId);
+  if (sent.ok && sent.id) await replica.recordReply(to, text, sent.id);
 }
 
 /**
@@ -161,7 +74,7 @@ export function createWhatsAppChannel(
       const accessToken = process.env.WHATSAPP_ACCESS_TOKEN ?? "";
       const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID ?? "";
       if (rate.notify && accessToken && phoneNumberId) {
-        await sendReply(
+        await sendWhatsAppText(
           from,
           "You're sending messages too fast for me to answer — please wait a minute and try again.",
           accessToken,
