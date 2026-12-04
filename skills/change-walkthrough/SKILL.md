@@ -48,7 +48,7 @@ labels that name code stay in their original form.
 **Flow:**
 ```mermaid
 flowchart LR
-  A[<entry point>] --> B[<changed unit>] --> C[<result>]
+  A["<entry point>"] --> B["<changed unit>*"] --> C["<result>"]
 ```
 
 **Look at carefully:**
@@ -60,9 +60,11 @@ flowchart LR
 - **Mermaid only**, small: 5–10 nodes. `flowchart LR` for a data/event flow, `sequenceDiagram`
   only when the order of calls between 3+ parties is the point (e.g. component → store → API).
 - Nodes are real units from the code (function, store method, component, endpoint). Mark the ones
-  this change adds or modifies with a trailing `*` in the label (e.g. `submit()*`).
-- Quote labels that contain parentheses, brackets or other punctuation (`B["submit()*"]`) —
-  unquoted `()` inside `[...]` breaks the Mermaid parser.
+  this change adds or modifies with a trailing `*` in the label (e.g. `B["submit()*"]`).
+- **Every label goes in double quotes, always**: nodes (`B["submit()*"]`) and edge labels
+  (`-->|"on save()"|`). No exceptions and no judging which ones need it: unquoted `()` inside
+  `[...]` breaks the Mermaid parser, and quoting all of them means no node can be missed.
+- Line breaks inside a label are `<br/>`, never `\n`: `\n` is not a line break in Mermaid.
 - Write only the ```` ```mermaid ```` block. Do **not** build a viewer link or encode the
   diagram yourself — an encoded URL written by a model is invented bytes. (REI adds an
   "open diagram" link under each block on its own.)
