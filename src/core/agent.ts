@@ -69,8 +69,10 @@ import {
   getMaxOutputTokens,
   getMaxTurns,
   resolveReasoningEffort,
+  thinkingLevelMapWarning,
 } from "../config/model-runtime.js";
 import {
+  getActiveModelTuning,
   resolveModelTuning,
   setActiveModelTuning,
 } from "../config/model-tuning.js";
@@ -221,6 +223,8 @@ export class Agent {
     // Resolve this turn's per-model tuning (rei.config.json) ONCE; the config resolvers
     // (getContextWindow / resolveAgentSampling / reasoning_effort) read it. See model-config-spec.md.
     setActiveModelTuning(resolveModelTuning(turnModel, this.workspacePath));
+    const mapWarning = thinkingLevelMapWarning(getActiveModelTuning());
+    if (mapWarning) yield `\n${paint("warn", `⚠️  [REI] ${mapWarning}`)}\n`;
     // Enriches the turn and PUSHES it onto the session — the pushed message is what gets sent,
     // so there is no enriched copy to hand around separately any more.
     await this.prepareSessionForTurn(session, userInput, options?.onStatus, persona);

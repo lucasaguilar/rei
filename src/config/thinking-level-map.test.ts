@@ -3,6 +3,7 @@ import {
   mapThinkingLevel,
   resolveReasoningEffort,
   setThinkingOverride,
+  thinkingLevelMapWarning,
 } from "./model-runtime.js";
 import { setActiveModelTuning } from "./model-tuning.js";
 
@@ -138,5 +139,31 @@ describe("resolveReasoningEffort with a map", () => {
     process.env.REI_REASONING_EFFORT_AGENT = "medium";
     setActiveModelTuning({ id: "m" });
     expect(resolveReasoningEffort("agent")).toBe("medium");
+  });
+});
+
+// Real incident: `"none": "off"` in an Unsloth Studio model's map. "off" is not a reasoning_effort
+// value, so every turn died with a 400 from the backend instead of the config being flagged.
+describe("a map that names values outside the reasoning_effort set", () => {
+  it("never sends a mapped value the field does not accept", () => {
+    expect(mapThinkingLevel("none", { none: "off" })).toBeUndefined();
+    setActiveModelTuning({ id: "m", reasoningEffort: "none", thinkingLevelMap: { none: "off" } });
+    expect(resolveReasoningEffort("agent")).toBeUndefined();
+  });
+
+  it("names every bad key and value, once per model", () => {
+    const tuning = { id: "warn-once", thinkingLevelMap: { none: "off", hgh: "high", low: "low" } };
+    const warning = thinkingLevelMapWarning(tuning);
+    expect(warning).toContain("warn-once");
+    expect(warning).toContain('"none": "off"');
+    expect(warning).toContain('"hgh"');
+    expect(warning).not.toContain('"low"');
+    expect(thinkingLevelMapWarning(tuning)).toBeUndefined();
+  });
+
+  it("stays silent for a valid map, nulls included", () => {
+    expect(thinkingLevelMapWarning({ id: "qwen38", thinkingLevelMap: QWEN38 })).toBeUndefined();
+    expect(thinkingLevelMapWarning({ id: "no-map" })).toBeUndefined();
+    expect(thinkingLevelMapWarning(undefined)).toBeUndefined();
   });
 });

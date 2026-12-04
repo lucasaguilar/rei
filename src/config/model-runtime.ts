@@ -10,7 +10,7 @@
  * Per-model overrides (rei.config.json, via getActiveModelTuning) take precedence over the env
  * defaults here — see docs/model-config-spec.md.
  */
-import { getActiveModelTuning } from "./model-tuning.js";
+import { getActiveModelTuning, type ModelTuning } from "./model-tuning.js";
 import { normalizeProviderName } from "../providers/provider-names.js";
 
 function positiveInt(value: string | undefined, fallback: number): number {
@@ -163,7 +163,30 @@ export function mapThinkingLevel(
 ): string | undefined {
   if (!map || !(level in map)) return level; // no map, or not listed → send as-is
   const mapped = map[level];
-  return mapped === null ? undefined : mapped;
+  // A value outside the set (`"none": "off"`) is a 400 on every turn — the backend validates the
+  // field. Omitting it keeps the session alive; thinkingLevelMapWarning tells the user why.
+  return mapped === null || !REASONING_EFFORTS.has(mapped) ? undefined : mapped;
+}
+
+const warnedMaps = new Set<string>();
+
+/**
+ * Names the entries of a model's `thinkingLevelMap` that cannot work: a key that is not one of
+ * REI's levels never matches (a typo is silently ignored), and a value outside the set is never
+ * sent (see mapThinkingLevel). Once per model id — the tuning is re-resolved every turn.
+ */
+export function thinkingLevelMapWarning(tuning: ModelTuning | undefined): string | undefined {
+  const map = tuning?.thinkingLevelMap;
+  if (!map || warnedMaps.has(tuning.id)) return undefined;
+  const bad = Object.entries(map)
+    .filter(([key, value]) => !REASONING_EFFORTS.has(key) || (value !== null && !REASONING_EFFORTS.has(value)))
+    .map(([key, value]) => `"${key}": ${JSON.stringify(value)}`);
+  if (bad.length === 0) return undefined;
+  warnedMaps.add(tuning.id);
+  return (
+    `thinkingLevelMap for ${tuning.id} in rei.config.json has entries REI ignores: ${bad.join(", ")}. ` +
+    `Keys and values must be one of ${[...REASONING_EFFORTS].join("|")} (or null for unsupported).`
+  );
 }
 
 /**
