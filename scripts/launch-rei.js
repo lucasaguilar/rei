@@ -5,6 +5,7 @@ import { spawn, execSync } from 'child_process';
 import { select, text, password, confirm, note, intro, isCancel, cancel } from '@clack/prompts';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
+import { fetchCardSampling } from './model-card.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -493,6 +494,8 @@ async function pickModel(provider, message, initialModel, preFetched) {
 }
 
 /** Family-aware default sampling for a local model — a sane starting point the user can calibrate.
+ *  When the wizard could read the model's card (`card`, see scripts/model-card.js), its
+ *  temperature/topP/topK replace the family values below; everything else still comes from here.
  *
  *  Calibrated for AGENT CODING, not chat: this block feeds resolveAgentSampling() (the tools path
  *  only — chat/ask read <PREFIX>_TEMPERATURE), and a per-model value always wins over the global
@@ -506,8 +509,14 @@ async function pickModel(provider, message, initialModel, preFetched) {
  *    protection back off, because a per-model value always wins (src/config/model-runtime.ts).
  *    No repetition_penalty on top: stacking the multiplicative penalty with presence/frequency
  *    tends to degrade the output. */
-function defaultTuning(modelId, chosenWindow) {
+function defaultTuning(modelId, chosenWindow, card) {
     const n = modelId.trim().toLowerCase();
+    // The card's own recipe (scripts/model-card.js) beats the family guess below, but only for the
+    // fields it declares: generation_config.json says nothing about penalties, so the anti-loop
+    // values stay. `source` is for the preview, not the block.
+    const fromCard = {};
+    for (const key of ['temperature', 'topP', 'topK']) if (card?.[key] !== undefined) fromCard[key] = card[key];
+    const finish = (tuning) => Object.assign(tuning, fromCard);
     // The window picked at the context step must reach the block: a per-model contextWindow BEATS
     // REI_CONTEXT_WINDOW at runtime (getContextWindow), so writing the fallback here silently
     // replaced the user's 96k with 64k. `0` means "no trimming" — any number written would undo it,
@@ -538,11 +547,11 @@ function defaultTuning(modelId, chosenWindow) {
                 none: 'none', minimal: 'low', low: 'low', medium: 'medium', high: 'xhigh', xhigh: 'xhigh',
             };
         }
-        return qwen;
+        return finish(qwen);
     }
-    if (n.includes('deepseek'))return { ...base, temperature: 0.35, topP: 0.95, topK: 40 };
-    if (n.includes('gemma'))   return { ...base, temperature: 0.4, topP: 0.95, topK: 64 };
-    return base;
+    if (n.includes('deepseek'))return finish({ ...base, temperature: 0.35, topP: 0.95, topK: 40 });
+    if (n.includes('gemma'))   return finish({ ...base, temperature: 0.4, topP: 0.95, topK: 64 });
+    return finish(base);
 }
 
 /** Mirror of `normalize()` in src/config/model-tuning.ts — lowercase, drop the org prefix
@@ -575,13 +584,13 @@ function isModelTuned(models, model) {
  * — nothing is dropped or reordered destructively. Idempotent: re-running with already-tuned models
  * yields added === 0 and a structurally-equal cfg.
  */
-function mergeReiConfig(cfg, pairs, chosenWindow) {
+function mergeReiConfig(cfg, pairs, chosenWindow, cards = new Map()) {
     const next = { ...cfg, providers: { ...(cfg.providers || {}) } };
     let added = 0;
     for (const { provider, model } of pairs) {
         const existing = next.providers[provider] || {};
         const models = Array.isArray(existing.models) ? existing.models.slice() : [];
-        if (!isModelTuned(models, model)) { models.push(defaultTuning(model, chosenWindow)); added++; }
+        if (!isModelTuned(models, model)) { models.push(defaultTuning(model, chosenWindow, cards.get(model))); added++; }
         next.providers[provider] = { ...existing, models };
     }
     return { cfg: next, added };
@@ -620,8 +629,18 @@ async function ensureReiConfig(projectPath, localModels, chosenWindow) {
         return;
     }
 
-    const preview = missing.map(({ provider, model }) =>
-        `providers.${provider}.models[] +=\n${JSON.stringify(defaultTuning(model, chosenWindow), null, 2)}`).join('\n\n');
+    // One lookup per model, before the preview, so what is shown is exactly what gets written.
+    const cards = new Map();
+    for (const { model } of missing) {
+        const card = await fetchCardSampling(model);
+        if (card) cards.set(model, card);
+    }
+    const preview = missing.map(({ provider, model }) => {
+        const source = cards.get(model)?.source;
+        const from = source ? `sampling from the model card: ${source}` : 'sampling: REI defaults (no model card found)';
+        return `providers.${provider}.models[] +=  (${from})\n` +
+            JSON.stringify(defaultTuning(model, chosenWindow, cards.get(model)), null, 2);
+    }).join('\n\n');
     note(
         `${preview}\n\n` +
         `Context is the window you chose (capped to what the server reported), else ${DEFAULT_LOCAL_CONTEXT}. Your model must be\n` +
@@ -637,7 +656,7 @@ async function ensureReiConfig(projectPath, localModels, chosenWindow) {
         return;
     }
 
-    const { cfg: merged, added } = mergeReiConfig(cfg, missing, chosenWindow);
+    const { cfg: merged, added } = mergeReiConfig(cfg, missing, chosenWindow, cards);
     if (added > 0) {
         try {
             fs.writeFileSync(file, JSON.stringify(merged, null, 2) + '\n', 'utf8');

@@ -25,7 +25,9 @@ type Tuning = {
   thinkingLevelMap?: Record<string, string | null>;
 };
 
-function loadWizard(): { defaultTuning: (id: string, chosenWindow?: string) => Tuning; probed: Map<string, number> } {
+type Card = { temperature?: number; topP?: number; topK?: number; source: string };
+
+function loadWizard(): { defaultTuning: (id: string, chosenWindow?: string, card?: Card | null) => Tuning; probed: Map<string, number> } {
   const src = readFileSync(
     fileURLToPath(new URL("../../scripts/launch-rei.js", import.meta.url)),
     "utf8",
@@ -101,5 +103,36 @@ describe("wizard defaults", () => {
 
   it("the id is preserved exactly as the server reports it", () => {
     expect(defaultTuning("orcarouter/Qwen3.8-27B-MLX@4bit").id).toBe("orcarouter/Qwen3.8-27B-MLX@4bit");
+  });
+
+  // The model maker's recipe beats REI's family guess, but only for the fields the card declares:
+  // generation_config.json says nothing about penalties, so REI's anti-loop values stay.
+  describe("with the card's generation_config", () => {
+    const card = { temperature: 1, topP: 0.95, topK: 20, source: "https://huggingface.co/Qwen/x" };
+
+    it("takes temperature, topP and topK from the card", () => {
+      expect(defaultTuning("unsloth/Qwen4-35B-A3B-GGUF", undefined, card)).toMatchObject({
+        temperature: 1,
+        topP: 0.95,
+        topK: 20,
+      });
+    });
+
+    it("keeps REI's values for what the card does not declare", () => {
+      const t = defaultTuning("some/model", undefined, { temperature: 0.6, source: "s" });
+      expect(t).toMatchObject({ temperature: 0.6, topP: 0.9, topK: 40, minP: 0.02 });
+      expect(t.presencePenalty).toBeGreaterThan(0);
+      expect(t.frequencyPenalty).toBeGreaterThan(0);
+    });
+
+    it("keeps the family extras, such as the qwen3.8 thinkingLevelMap", () => {
+      const t = defaultTuning("orcarouter/qwen3.8-27b-mlx@4bit", undefined, card);
+      expect(t.thinkingLevelMap).toMatchObject({ high: "xhigh" });
+      expect(t.temperature).toBe(1);
+    });
+
+    it("never writes the source into the block — it is shown in the preview, not stored", () => {
+      expect("source" in defaultTuning("some/model", undefined, card)).toBe(false);
+    });
   });
 });
