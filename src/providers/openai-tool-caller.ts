@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../chat/types.js";
 import { toWireToolName } from "../contracts/mcp-tool-names.js";
 import { explainBackendError } from "./backend-error.js";
+import { neutralizeMediaMarkers } from "./media-marker.js";
 import { sanitizeOpenAIUsage, type RawOpenAIUsage } from "./token-usage.js";
 import type {
   ToolDefinition,
@@ -69,11 +70,12 @@ export function toApiMessage(msg: ChatMessage): Record<string, unknown> {
     preserve && msg.role === "assistant" && msg.reasoning_content
       ? { reasoning_content: msg.reasoning_content }
       : {};
+  const content = msg.content && neutralizeMediaMarkers(msg.content);
 
   if (msg.role === "tool") {
     return {
       role: "tool",
-      content: msg.content,
+      content,
       tool_call_id: msg.tool_call_id ?? "",
       ...(msg.name ? { name: msg.name } : {}),
     };
@@ -81,12 +83,12 @@ export function toApiMessage(msg: ChatMessage): Record<string, unknown> {
   if (msg.role === "assistant" && msg.tool_calls?.length) {
     return {
       role: "assistant",
-      content: msg.content || null,
+      content: content || null,
       tool_calls: msg.tool_calls,
       ...reasoningField,
     };
   }
-  return { role: msg.role, content: msg.content, ...reasoningField };
+  return { role: msg.role, content, ...reasoningField };
 }
 
 export interface OpenAIToolsParams {
