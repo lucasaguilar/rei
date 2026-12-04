@@ -21,9 +21,17 @@ export function hfRepoId(modelId) {
     return /^[\w.-]+\/[\w.-]+$/.test(id) ? id : null;
 }
 
-async function getJson(url, fetchImpl) {
+/** JSON body, or null. A thrown fetch (no route, DNS, timeout) marks the lookup offline; an HTTP
+ *  error does not — a missing card says nothing about the network. */
+async function getJson(url, fetchImpl, lookup) {
+    let res;
     try {
-        const res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+        res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch {
+        lookup.offline = true;
+        return null;
+    }
+    try {
         return res.ok ? await res.json() : null;
     } catch {
         return null;
@@ -44,16 +52,24 @@ function samplingFrom(gen) {
     return Object.keys(out).length > 0 ? out : null;
 }
 
-/** `{ temperature?, topP?, topK?, source }` from the card, or null when there is nothing to use. */
-export async function fetchCardSampling(modelId, fetchImpl = fetch) {
+/**
+ * `{ temperature?, topP?, topK?, source }` from the card, or null when there is nothing to use.
+ *
+ * `lookup` is shared across the models of one wizard run. On a network that drops packets every
+ * request waits out its timeout — up to 3 per model, one model after another — so the first
+ * network failure sets `offline` and every later call returns null without asking.
+ */
+export async function fetchCardSampling(modelId, fetchImpl = fetch, lookup = { offline: false }) {
     const repo = hfRepoId(modelId);
-    if (!repo) return null;
-    const info = await getJson(`${HF}/api/models/${repo}`, fetchImpl);
+    if (!repo || lookup.offline) return null;
+    const info = await getJson(`${HF}/api/models/${repo}`, fetchImpl, lookup);
+    if (lookup.offline) return null;
     const base = [info?.cardData?.base_model].flat().find(b => typeof b === 'string' && hfRepoId(b));
     for (const candidate of [base, repo].filter(Boolean)) {
         const source = `${HF}/${candidate}/resolve/main/generation_config.json`;
-        const sampling = samplingFrom(await getJson(source, fetchImpl));
+        const sampling = samplingFrom(await getJson(source, fetchImpl, lookup));
         if (sampling) return { ...sampling, source };
+        if (lookup.offline) return null;
     }
     return null;
 }

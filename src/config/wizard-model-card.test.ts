@@ -109,4 +109,24 @@ describe("fetchCardSampling", () => {
     expect(await fetchCardSampling("qwen3:8b", fetchImpl)).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+
+  // A network that drops packets (firewall, hotel portal) makes every lookup wait out its timeout:
+  // up to 3 per model, one model after another. The first network failure ends the lookups.
+  it("stops looking once the network has failed, for every later model", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const lookup = { offline: false };
+    expect(await fetchCardSampling("org/one", fetchImpl, lookup)).toBeNull();
+    expect(lookup.offline).toBe(true);
+    const callsAfterFirst = fetchImpl.mock.calls.length;
+    expect(await fetchCardSampling("org/two", fetchImpl, lookup)).toBeNull();
+    expect(fetchImpl.mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it("a 404 is not a network failure — later models are still looked up", async () => {
+    const lookup = { offline: false };
+    expect(await fetchCardSampling("org/missing", fakeFetch({}), lookup)).toBeNull();
+    expect(lookup.offline).toBe(false);
+  });
 });

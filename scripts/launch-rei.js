@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn, execSync } from 'child_process';
-import { select, text, password, confirm, note, intro, isCancel, cancel } from '@clack/prompts';
+import { select, text, password, confirm, note, intro, isCancel, cancel, spinner } from '@clack/prompts';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
 import { fetchCardSampling } from './model-card.js';
@@ -631,10 +631,16 @@ async function ensureReiConfig(projectPath, localModels, chosenWindow) {
 
     // One lookup per model, before the preview, so what is shown is exactly what gets written.
     const cards = new Map();
+    const lookup = { offline: false };
+    const searching = spinner();
+    searching.start('Looking up model cards on Hugging Face');
     for (const { model } of missing) {
-        const card = await fetchCardSampling(model);
+        const card = await fetchCardSampling(model, fetch, lookup);
         if (card) cards.set(model, card);
     }
+    searching.stop(lookup.offline
+        ? 'Hugging Face not reachable — using REI defaults'
+        : `Model cards found: ${cards.size} of ${missing.length}`);
     const preview = missing.map(({ provider, model }) => {
         const source = cards.get(model)?.source;
         const from = source ? `sampling from the model card: ${source}` : 'sampling: REI defaults (no model card found)';
