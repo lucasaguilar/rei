@@ -5,7 +5,11 @@ import {
   getMaxOutputTokens,
 } from "../config/model-runtime.js";
 import { estimateTokens } from "./helpers/token-estimator.js";
-import { resolveModelForRole } from "../providers/provider-factory.js";
+import {
+  compactorProviderName,
+  createModelProvider,
+  resolveModelForRole,
+} from "../providers/provider-factory.js";
 
 const VERBATIM_KEEP = 8; // Number of recent non-system messages to keep verbatim
 // Compaction triggers when the conversation grows large RELATIVE TO the context window —
@@ -94,14 +98,56 @@ export function compactorTimeoutMs(promptChars = 0): number {
  * The per-provider form exists for exactly that 404: a single global has to be re-edited every
  * time `MODEL_PROVIDER` changes, and when it is forgotten compaction fails silently and the
  * session sails past its window. Leaving BOTH unset is still the best default.
+ *
+ * With `COMPACTOR_PROVIDER` on another backend, step 3 is skipped: the session's model is loaded on
+ * the session's server, and on the other one it is an unknown id. That provider's own default
+ * (`<PREFIX>_MODEL`) is used instead.
  */
 export function compactorModelFor(activeModel?: string): string | undefined {
   return (
     resolveModelForRole("compactor") ||
     process.env.COMPACTOR_MODEL?.trim() ||
-    activeModel ||
+    (compactorProviderName() ? undefined : activeModel) ||
     undefined
   );
+}
+
+/** Where a summary is written, and where it goes when that fails. */
+export interface CompactorTarget {
+  provider: ModelProvider;
+  modelOverride?: string;
+  /** Set only for a summariser on another backend: the session's provider and loaded model. */
+  fallback?: { provider: ModelProvider; model?: string };
+}
+
+/**
+ * The provider and model that summarise this session. The session's own provider unless
+ * `COMPACTOR_PROVIDER` names another backend; then that backend is built here, and the session's
+ * provider becomes the fallback — a closed LM Studio must cost a slower summary, not a skipped one.
+ */
+export function compactorFor(
+  sessionProvider: ModelProvider,
+  activeModel?: string,
+): CompactorTarget {
+  const modelOverride = compactorModelFor(activeModel);
+  const name = compactorProviderName();
+  if (!name) return { provider: sessionProvider, modelOverride };
+  let other: ModelProvider;
+  try {
+    other = createModelProvider(name);
+  } catch (err) {
+    // An unknown name throws here, outside compactSession's own guard — a typo in .env would
+    // kill the turn instead of costing a slower summary. The names configured for the other
+    // backend mean nothing on this one, so the session's loaded model writes it.
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(`[COMPACTOR] COMPACTOR_PROVIDER ignored (${reason}); summarising on the session's provider.`);
+    return { provider: sessionProvider, modelOverride: activeModel };
+  }
+  return {
+    provider: other,
+    modelOverride,
+    fallback: { provider: sessionProvider, model: activeModel },
+  };
 }
 
 /**
@@ -135,6 +181,9 @@ export async function compactSession(params: {
   messages: ChatMessage[];
   provider: ModelProvider;
   modelOverride?: string;
+  /** Where to retry when `provider` fails. Without it, a failed override retries on `provider`
+   *  with its default model. */
+  fallback?: CompactorTarget["fallback"];
   force?: boolean;
   /** Same two figures the caller gated on. Re-checking without them measured the history with a
    *  different ruler than the caller did, so a session the agent had just decided to compact could
@@ -146,6 +195,7 @@ export async function compactSession(params: {
     messages,
     provider,
     modelOverride,
+    fallback,
     force,
     fixedOverheadTokens = 0,
     measuredPromptTokens = 0,
@@ -179,35 +229,33 @@ export async function compactSession(params: {
   ];
 
   try {
-    let summary: string;
     // The timeout is sized from what the summarizer actually has to read.
     const timeout = compactorTimeoutMs(
       sumMessages.reduce((n, m) => n + m.content.length, 0),
     );
-    let summarizedBy = modelOverride;
-    if (modelOverride) {
-      try {
-        summary = await withTimeout(
-          provider.completeChat(sumMessages, { model: modelOverride }),
-          timeout,
-        );
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        console.warn(
-          `[COMPACTOR] COMPACTOR_MODEL="${modelOverride}" failed (${reason}); retrying with the provider's default model.`,
-        );
-        summary = await withTimeout(
-          provider.completeChat(sumMessages, {}),
-          timeout,
-        );
-        summarizedBy = provider.getModel?.();
-      }
-    } else {
-      // No model to name (nothing configured and no active model known): let the provider pick,
-      // still bounded — the same scaled timeout, since the work is the same.
-      summary = await withTimeout(provider.completeChat(sumMessages, {}), timeout);
-      summarizedBy = provider.getModel?.();
+    // Retry only where it can change the outcome: on the session's backend when the summariser
+    // lives on another one, or on the same backend without the override that may be the cause.
+    // No override and no fallback leaves nothing different to try.
+    const retry = fallback ?? (modelOverride ? { provider, model: undefined } : undefined);
+    const attempt = async (p: ModelProvider, model?: string) => ({
+      text: await withTimeout(p.completeChat(sumMessages, model ? { model } : {}), timeout),
+      // The model that actually wrote it: with no name sent, the provider picked its own.
+      by: model ?? p.getModel?.(),
+    });
+    let written: { text: string; by?: string };
+    try {
+      written = await attempt(provider, modelOverride);
+    } catch (err) {
+      if (!retry) throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[COMPACTOR] ${modelOverride ? `COMPACTOR_MODEL="${modelOverride}"` : "The summariser"} failed (${reason}); ` +
+          `retrying with ${fallback ? "the session's provider" : "the provider's default model"}.`,
+      );
+      written = await attempt(retry.provider, retry.model);
     }
+    const summary = written.text;
+    const summarizedBy = written.by;
 
     const summaryMessage: ChatMessage = {
       role: "user",

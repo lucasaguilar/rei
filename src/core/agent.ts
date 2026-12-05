@@ -15,7 +15,7 @@ import {
 import { buildTurnContext } from "../context/context-builder.js";
 import { buildMessagesForModel } from "../chat/message-builder.js";
 import { isContextOverflowError } from "../providers/backend-error.js";
-import { compactorModelFor, compactSession, needsCompaction } from "../chat/compactor.js";
+import { compactorFor, compactSession, needsCompaction } from "../chat/compactor.js";
 import { type ChatSession } from "../chat/types.js";
 import { getTotalStagesInPlan } from "../chat/plan-tracker.js";
 import { VectorStore } from "../context/rag/vector-store.js";
@@ -346,8 +346,7 @@ export class Agent {
 
           session.messages = (await compactSession({
             messages: session.messages,
-            provider: this.provider,
-            modelOverride: compactorModelFor(this.lastTurnModel),
+            ...compactorFor(this.provider, this.lastTurnModel),
             force: true,
           })).messages;
           turnPromise = startAttempt(
@@ -909,8 +908,7 @@ export class Agent {
     onStatus?.("compacting_memory");
     const compaction = await compactSession({
       messages: session.messages,
-      provider: this.provider,
-      modelOverride: compactorModelFor(this.lastTurnModel),
+      ...compactorFor(this.provider, this.lastTurnModel),
       fixedOverheadTokens,
       measuredPromptTokens,
     });
