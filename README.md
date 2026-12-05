@@ -182,13 +182,36 @@ here made **22 tool calls for 28,562 input tokens**, because every call re-sends
 Reading and grepping is where the tokens go, and a local model does it well enough. The choice being
 per mode is the point — you stop paying frontier prices for a `grep`.
 
-The two housekeeping models stay on the local side by design: `<PROVIDER>_MODEL_COMPACTOR` (who
-writes the session summary) and `<PROVIDER>_MODEL_VISION` (who reads an image) follow
-`MODEL_PROVIDER`, never `AGENT_MODEL_PROVIDER`. Compaction re-reads the whole history, so billing it
-to the cloud would undo most of what the split saves.
-
 To move the line without editing `.env`, `/provider agent <name>` and `/model agent <name>` change
 only the agent slot for the rest of the session.
+
+### Helper models: summaries and images
+
+Two jobs are not conversation turns, and each can run on its own model — even on another server:
+
+| Job | Model | Server |
+|---|---|---|
+| Summarising the session as it nears the context window | `<PROVIDER>_MODEL_COMPACTOR`, else `COMPACTOR_MODEL`; unset = the model already loaded | the session's, or the one `COMPACTOR_PROVIDER` names |
+| Reading an image (the vision sidecar) | `<PROVIDER>_MODEL_VISION`, else `REI_VISION_MODEL` | the session's, or `REI_VISION_BASE_URL` + `REI_VISION_API_KEY` |
+
+For example, the session on a big model behind an OpenAI-compatible server, and the summaries
+written by a small model in LM Studio:
+
+```bash
+MODEL_PROVIDER=openai-compat
+OPENAI_COMPAT_BASE_URL=http://localhost:8000/v1
+OPENAI_COMPAT_MODEL=<big-model>
+COMPACTOR_PROVIDER=lmstudio               # the summary goes to LM Studio (LLM_STUDIO_BASE_URL)
+LLM_STUDIO_MODEL_COMPACTOR=<small-model>  # read from the COMPACTOR_PROVIDER's own prefix
+```
+
+If that server does not answer, the session's own model writes the summary instead: a closed LM
+Studio costs a slower summary, never a skipped one.
+
+**On a single local server, leave all of it unset.** The model already loaded then writes the
+summary — no second model to load, no swap, and its cached prefix stays warm. Neither job follows
+`AGENT_MODEL_PROVIDER`: compaction re-reads the whole history, so billing it to the cloud would undo
+most of what the split saves.
 
 ---
 
