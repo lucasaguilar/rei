@@ -208,6 +208,12 @@ LLM_STUDIO_MODEL_COMPACTOR=<small-model>  # read from the COMPACTOR_PROVIDER's o
 If that server does not answer, the session's own model writes the summary instead: a closed LM
 Studio costs a slower summary, never a skipped one.
 
+**A second model needs memory for both.** When both servers run on the same machine, the summariser
+has to fit next to the session's model. If it does not, the backend refuses to load it (measured: a
+2.2 GB model against a 35B already loaded, with 0.7 GB left), REI waits out the timeout and the
+session's model writes the summary after all — slower than not configuring it. Point
+`COMPACTOR_PROVIDER` at another machine, or check that both models fit before you set it.
+
 **On a single local server, leave all of it unset.** The model already loaded then writes the
 summary — no second model to load, no swap, and its cached prefix stays warm. Neither job follows
 `AGENT_MODEL_PROVIDER`: compaction re-reads the whole history, so billing it to the cloud would undo
