@@ -1,7 +1,8 @@
 import type { CommandHandler, CommandResult } from "./command-handler.js";
 import { saveSession } from "../session-store.js";
 import { resolveSessionModel } from "../manual-model.js";
-import { compactorModelFor, compactSession } from "../compactor.js";
+import { compactorFor, compactSession } from "../compactor.js";
+import { compactorProviderName } from "../../providers/provider-factory.js";
 
 /**
  * `/compact` — summarise the older half of the conversation to buy back context window.
@@ -26,12 +27,13 @@ export const compactCommand: CommandHandler = {
     // No override → summarize with the model this session is ALREADY running on. Falling back to
     // the provider's default meant `<PREFIX>_MODEL` (the ask/planning one), so on a local backend
     // /compact could load a SECOND model just to write a summary.
-    const compactorModel = compactorModelFor(
-      resolveSessionModel(session, workspacePath),
-    );
+    const target = compactorFor(provider, resolveSessionModel(session, workspacePath));
+    const compactorModel = target.modelOverride;
 
-    // Warn if the model name looks like OpenRouter format but the provider is Ollama.
-    const providerName = (process.env.MODEL_PROVIDER ?? "").toLowerCase();
+    // Warn if the model name looks like OpenRouter format but the provider is Ollama. The provider
+    // that matters is the one the summary goes to, which COMPACTOR_PROVIDER can move.
+    const providerName =
+      compactorProviderName() ?? (process.env.MODEL_PROVIDER ?? "").toLowerCase();
     const modelWarning =
       compactorModel &&
       providerName === "ollama" &&
@@ -49,8 +51,7 @@ export const compactCommand: CommandHandler = {
         model: summarizedBy,
       } = await compactSession({
         messages: session.messages,
-        provider,
-        modelOverride: compactorModel,
+        ...target,
         force: true, // manual /compact always bypasses the auto-threshold
       });
       const afterCount = compactedMessages.filter(

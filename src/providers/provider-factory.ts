@@ -180,15 +180,36 @@ export function resolveModelForMode(mode: SessionMode): string | undefined {
  * both spellings coexist: keep one global if a single model serves every backend, or declare one
  * per provider and stop editing .env every time `MODEL_PROVIDER` changes.
  *
- * Reads MODEL_PROVIDER only — never AGENT_MODEL_PROVIDER. Summarising a session and reading an
- * image are not the agent's work, and inheriting the agent's dedicated backend for them would be
- * surprising in exactly the setup that flag exists for.
+ * Reads MODEL_PROVIDER — never AGENT_MODEL_PROVIDER. Summarising a session and reading an image
+ * are not the agent's work, and inheriting the agent's dedicated backend for them would be
+ * surprising in exactly the setup that flag exists for. The one exception is explicit: the
+ * compactor reads `COMPACTOR_PROVIDER`'s variable when that names another backend.
  */
 export function resolveModelForRole(role: ModelRole): string | undefined {
-  const provider = normalizeProviderName(process.env.MODEL_PROVIDER ?? "lmstudio");
+  const provider =
+    (role === "compactor" && compactorProviderName()) ||
+    normalizeProviderName(process.env.MODEL_PROVIDER ?? "lmstudio");
   const prefix = PROVIDER_ENV_PREFIX[provider];
   if (!prefix) return undefined;
   return cleanEnvModel(process.env[`${prefix}${ROLE_ENV_SUFFIX[role]}`]);
+}
+
+/**
+ * The backend that writes session summaries when it is NOT the session's own — `COMPACTOR_PROVIDER`.
+ *
+ * A model name only means something to one server, so naming a small summariser was useless while
+ * the session ran elsewhere: with the session on an openai-compat server and the small model on
+ * LM Studio, the name went to the session's server, 404'd, and the big model wrote the summary.
+ *
+ * Undefined when unset or when it names the active provider (in any spelling), so the common case
+ * keeps using the session's provider instance — and its warm cache — instead of building a twin.
+ */
+export function compactorProviderName(): string | undefined {
+  const raw = process.env.COMPACTOR_PROVIDER?.trim();
+  if (!raw) return undefined;
+  const name = normalizeProviderName(raw);
+  const active = normalizeProviderName(process.env.MODEL_PROVIDER ?? "lmstudio");
+  return name === active ? undefined : name;
 }
 
 /**

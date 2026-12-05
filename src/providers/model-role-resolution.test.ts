@@ -16,6 +16,7 @@ import { compactorModelFor } from "../chat/compactor.js";
  */
 const VARS = [
   "MODEL_PROVIDER",
+  "COMPACTOR_PROVIDER",
   "OMLX_BASE_URL",
   "OMLX_API_KEY",
   "LLM_STUDIO_BASE_URL",
@@ -100,6 +101,44 @@ describe("compactorModelFor — precedence", () => {
   it("returns undefined when there is nothing at all", () => {
     process.env.MODEL_PROVIDER = "omlx";
     expect(compactorModelFor(undefined)).toBeUndefined();
+  });
+});
+
+/**
+ * A summariser on ANOTHER backend: the session runs against one server (a big model behind
+ * openai-compat) and a small model on LM Studio writes the summaries. Before COMPACTOR_PROVIDER
+ * the model name was always sent to the session's own server, which 404'd and then summarised
+ * with the big model anyway.
+ */
+describe("COMPACTOR_PROVIDER — the summariser's own backend", () => {
+  it("reads the compactor model from the compactor's provider, not the session's", () => {
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstudio";
+    process.env.LLM_STUDIO_MODEL_COMPACTOR = "qwen3-4b";
+    process.env.OMLX_MODEL_COMPACTOR = "no-deberia-salir";
+    expect(resolveModelForRole("compactor")).toBe("qwen3-4b");
+  });
+
+  it("never sends the session's model to the other backend", () => {
+    // The loaded model belongs to the session's server; on LM Studio it is an unknown id. With
+    // nothing configured the compactor's provider picks its own default instead.
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstudio";
+    expect(compactorModelFor("el-de-la-sesion")).toBeUndefined();
+  });
+
+  it("still honours the global COMPACTOR_MODEL on the other backend", () => {
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstudio";
+    process.env.COMPACTOR_MODEL = "el-global";
+    expect(compactorModelFor("el-de-la-sesion")).toBe("el-global");
+  });
+
+  it("does not move the vision model", () => {
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstudio";
+    process.env.OMLX_MODEL_VISION = "Qwen3-VL-8B-MLX";
+    expect(resolveModelForRole("vision")).toBe("Qwen3-VL-8B-MLX");
   });
 });
 

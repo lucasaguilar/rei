@@ -306,7 +306,13 @@ provider is the active one, so switching `MODEL_PROVIDER` no longer leaves them 
 new backend has never heard of. Prefixes as in `<PROVIDER>_MODEL`; they follow `MODEL_PROVIDER`,
 never `AGENT_MODEL_PROVIDER`. The vision ENDPOINT follows the active provider too when
 `REI_VISION_BASE_URL` is unset — otherwise the model came from one backend and the request
-went to another) · `COMPACTOR_TIMEOUT_MS` (overrides the timeout; by default it SCALES
+went to another) · `COMPACTOR_PROVIDER` (writes the summary on ANOTHER backend — e.g. the session on
+`openai-compat` and a small model on `lmstudio`. The model is then read from THAT provider's
+`<PROVIDER>_MODEL_COMPACTOR`, else `COMPACTOR_MODEL`, else that provider's `<PROVIDER>_MODEL`; never
+the session's model, which the other server does not have. Its endpoint is that provider's own
+`<PROVIDER>_BASE_URL`. If it fails, the session's provider and loaded model write the summary; an
+unknown name is ignored with a warning. Unset, or naming the active provider, changes nothing) ·
+`COMPACTOR_TIMEOUT_MS` (overrides the timeout; by default it SCALES
 with the history — ~30s plus one second per 150 tokens, capped at 15 min — because prefilling a big
 history is the slow part and a flat value killed exactly the compactions that were needed) ·
 Laminar telemetry `LMNR_*`.

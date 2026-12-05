@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { compactorModelFor, compactorTimeoutMs, compactSession, needsCompaction } from "./compactor.js";
+import {
+  compactorFor,
+  compactorModelFor,
+  compactorTimeoutMs,
+  compactSession,
+  needsCompaction,
+} from "./compactor.js";
 import type { ModelProvider } from "../providers/model-provider.js";
 import type { ChatMessage } from "./types.js";
 
@@ -470,5 +476,88 @@ describe("the result names the model that wrote the summary", () => {
     } as unknown as ModelProvider;
     const out = await compactSession({ messages: history(), provider, force: true });
     expect(out.model).toBe("modelo-del-provider");
+  });
+});
+
+/**
+ * With COMPACTOR_PROVIDER the summary is written on another server. That server can be down (LM
+ * Studio closed) while the session's is fine, and retrying on the SAME dead server would only
+ * fail twice — so the retry goes to the session's provider, with the model it already has loaded.
+ */
+describe("a summariser on another backend", () => {
+  const VARS = ["MODEL_PROVIDER", "COMPACTOR_PROVIDER", "COMPACTOR_MODEL", "COMPACTOR_TIMEOUT_MS"];
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const v of VARS) {
+      saved[v] = process.env[v];
+      delete process.env[v];
+    }
+  });
+  afterEach(() => {
+    for (const v of VARS) {
+      if (saved[v] === undefined) delete process.env[v];
+      else process.env[v] = saved[v]!;
+    }
+  });
+
+  it("retries on the session's provider and model when the other backend fails", async () => {
+    const remote = makeProvider(async () => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    const session = makeProvider(async () => "SESSION SUMMARY");
+
+    const result = await compactSession({
+      messages: makeMessages(),
+      provider: remote,
+      modelOverride: "qwen3-4b",
+      fallback: { provider: session, model: "el-de-la-sesion" },
+      force: true,
+    });
+
+    expect(result.skipped).toBeUndefined();
+    expect(result.model).toBe("el-de-la-sesion");
+    expect(session.completeChat).toHaveBeenCalledWith(expect.anything(), {
+      model: "el-de-la-sesion",
+    });
+  });
+
+  it("keeps the session's provider when COMPACTOR_PROVIDER is unset", () => {
+    process.env.MODEL_PROVIDER = "lmstudio";
+    const session = makeProvider(async () => "x");
+    const target = compactorFor(session, "el-de-la-sesion");
+    expect(target.provider).toBe(session);
+    expect(target.modelOverride).toBe("el-de-la-sesion");
+    expect(target.fallback).toBeUndefined();
+  });
+
+  it("keeps the session's provider when COMPACTOR_PROVIDER names the same backend", () => {
+    process.env.MODEL_PROVIDER = "lmstudio";
+    process.env.COMPACTOR_PROVIDER = "llmstudio"; // legacy spelling of the same provider
+    const session = makeProvider(async () => "x");
+    expect(compactorFor(session, "el-de-la-sesion").provider).toBe(session);
+  });
+
+  it("summarises on the session's provider when COMPACTOR_PROVIDER is a typo", () => {
+    // Building the provider throws for an unknown name, and that happens before compactSession's
+    // own try — so without a guard a typo in .env killed the turn instead of the summary.
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstduio";
+    const session = makeProvider(async () => "x");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const target = compactorFor(session, "el-de-la-sesion");
+    expect(target.provider).toBe(session);
+    expect(target.modelOverride).toBe("el-de-la-sesion");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("lmstduio"));
+    warn.mockRestore();
+  });
+
+  it("builds the other provider and falls back to the session's", () => {
+    process.env.MODEL_PROVIDER = "omlx";
+    process.env.COMPACTOR_PROVIDER = "lmstudio";
+    const session = makeProvider(async () => "x");
+    const target = compactorFor(session, "el-de-la-sesion");
+    expect(target.provider).not.toBe(session);
+    expect(target.modelOverride).toBeUndefined();
+    expect(target.fallback).toEqual({ provider: session, model: "el-de-la-sesion" });
   });
 });
