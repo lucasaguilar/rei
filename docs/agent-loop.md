@@ -7,7 +7,7 @@ fallback are shown as branches.
 ```mermaid
 flowchart TD
     A([streamTurn: user prompt]) --> B{needsCompaction?<br/>&gt;20 non-system msgs}
-    B -- yes --> C[compactSession<br/>summarize old msgs<br/>COMPACTOR_MODEL]
+    B -- yes --> C["compactSession<br/>summarize old msgs<br/>COMPACTOR_PROVIDER + COMPACTOR_MODEL"]
     B -- no --> D[Build turn context]
     C --> D
     D --> D1[file tree from scannedFiles<br/>+ RAG repo-map + repo summary]
