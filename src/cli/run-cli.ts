@@ -8,6 +8,7 @@ import { runOneShot } from "./run-oneshot.js";
 import { runChat } from "./run-chat.js";
 import { getVersionLine } from "./version.js";
 import { helpText } from "./help.js";
+import { withHerdrOneShot } from "./herdr/herdr-lifecycle.js";
 
 export async function runCli(args: string[]): Promise<void> {
   const parsed = parseCliArgs(args);
@@ -76,11 +77,13 @@ export async function runCli(args: string[]): Promise<void> {
         console.error(`Usage: rei [--workspace <path>] ${command} "<prompt>"`);
         process.exit(1);
       }
-      await runOneShot(agent, workspacePath, ONE_SHOT[command], task, {
-        metrics: parsed.metrics,
-        verbose: parsed.verbose,
-        persona: parsed.persona,
-      });
+      await withHerdrOneShot(() =>
+        runOneShot(agent, workspacePath, ONE_SHOT[command], task, {
+          metrics: parsed.metrics,
+          verbose: parsed.verbose,
+          persona: parsed.persona,
+        }),
+      );
       return;
     }
 

@@ -833,6 +833,11 @@ host's environment — what you are publishing is an agent that writes files and
 a platform health check cannot send the token. The blueprint points at a cloud provider, not at
 your local models: it is the deployment path, not the point of REI.
 
+**[Herdr](https://herdr.dev)** — run REI in collaboration with other agents, locally or remotely
+over SSH, and follow every session from one place on your main computer. Inside Herdr, REI
+automatically shows when it is idle, working, or waiting on you, and reopens the same session if
+the Herdr server restarts — nothing to configure.
+
 ### REI Desktop (experimental)
 
 The same `rei chat`, in its own window, on a CRT:
