@@ -9,16 +9,14 @@ import {
 } from "./providers/provider-factory.js";
 import { Agent } from "./core/agent.js";
 import { ChatHandler } from "./server/chat-handler.js";
-import { HEALTH_BODY, HEALTH_PATH, isHealthProbe, normalizeRoutePath } from "./server/health.js";
+import { HEALTH_PATH, normalizeRoutePath } from "./server/health.js";
 import { evaluateBrowserRequest } from "./server/browser-guard.js";
-import {
-  handleWhatsAppWebhook,
-  isWhatsAppWebhookRequest,
-} from "./server/whatsapp-webhook.js";
 import { createWhatsAppChannel } from "./server/whatsapp-channel.js";
 import { createWebChannelFor } from "./server/web-channel.js";
-import { describeWebChannel, handleWebChannelRequest, isWebChannelRequest } from "./server/web-http.js";
+import { describeWebChannel } from "./server/web-http.js";
 import { createWebEvents } from "./server/web-events.js";
+import { describeOperatorRoute } from "./server/operator-webhook.js";
+import { buildRoutes } from "./server/routes.js";
 import { describePublicPersona, resolvePublicPersona } from "./server/public-persona.js";
 import { REI_LOGO } from "./cli/rei-logo.js";
 import {
@@ -107,10 +105,11 @@ async function startServer() {
   // Once per process, never per request: the per-number queue, the concurrency cap and the rate
   // limiter live in this object, and a fresh one per webhook enforced none of them.
   const whatsappChannel = createWhatsAppChannel(agent, WORKSPACE_PATH);
-  const webChannel = createWebChannelFor(agent, WORKSPACE_PATH);
   // The pages listening for messages they did not ask for (an operator's): one registry, or what is
   // published from one request never reaches a stream opened by another.
   const webEvents = createWebEvents();
+  const webChannel = createWebChannelFor(agent, WORKSPACE_PATH, webEvents);
+  const routes = buildRoutes({ webChannel, webEvents, whatsappChannel });
 
   // Connect configured MCP servers so their tools are available to every turn.
   // Best-effort: per-server failures are swallowed by the registry.
@@ -127,27 +126,22 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
-    // Before the preflight, so a page cannot even get a 204 for a request that would be refused.
-    // Health is checked after this on purpose: `{"status":"ok"}` tells an attacker nothing, and a
-    // platform probe arrives with the service's own hostname, which is not loopback.
     const browserRejection = evaluateBrowserRequest({
       origin: typeof req.headers.origin === "string" ? req.headers.origin : undefined,
       host: req.headers.host,
       boundHost: HOST,
-      // Not the `*` that ALLOWED_ORIGIN still answers with: an unlisted browser origin is refused
-      // whether or not a token is set, because the no-token case is exactly the exposed one.
       allowedOrigin: process.env.REI_SERVER_ORIGIN || "",
     });
-    // The WhatsApp webhook is exempt like health: Meta's POST carries no Origin, and on a public
-    // host the Host check would be the only thing standing between Meta and the route. Its own
-    // HMAC signature (checked in the handler) is the real gate. The web widget is exempt too: it IS
-    // a browser on another origin, checked against the site's own origins in its handler.
-    if (
-      browserRejection &&
-      !isHealthProbe(req.url, req.method) &&
-      !isWhatsAppWebhookRequest(req.url, req.method) &&
-      !isWebChannelRequest(req.url)
-    ) {
+
+    // The route table (server/routes.ts) in order: web widget, health, WhatsApp, operator.
+    // Every entry is guard- and auth-exempt — its own signature or key is the real gate.
+    const route = routes.find((r) => r.match(req.url, req.method));
+    if (route) {
+      await route.handle(req, res);
+      return;
+    }
+
+    if (browserRejection) {
       res.writeHead(browserRejection.status, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -157,34 +151,9 @@ async function startServer() {
       return;
     }
 
-    // The widget's route, preflight included, before the server's own CORS answer and the bearer
-    // check: a page in a visitor's browser cannot hold the owner's token. Its gates (site key,
-    // origins, session id, rate limits) live in web-http.ts.
-    if (isWebChannelRequest(req.url)) {
-      await handleWebChannelRequest(req, res, { channel: webChannel, events: webEvents });
-      return;
-    }
-
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
-      return;
-    }
-
-    // Liveness FIRST, before auth: a platform health check cannot send the bearer token, and a
-    // 401 there reads as "unhealthy" and gets the service restarted in a loop. See server/health.ts.
-    if (isHealthProbe(req.url, req.method)) {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(HEALTH_BODY);
-      return;
-    }
-
-    // WhatsApp webhook BEFORE the bearer check: Meta authenticates with an HMAC signature, never a
-    // bearer token, so it would 401 below. The handler enforces its own signature — this route is
-    // never unauthenticated. The channel (whatsapp-channel.ts) runs the agent turn and replies
-    // via the Graph API.
-    if (isWhatsAppWebhookRequest(req.url, req.method)) {
-      await handleWhatsAppWebhook(req, res, whatsappChannel);
       return;
     }
 
@@ -309,6 +278,8 @@ async function startServer() {
     );
     const webChannelLine = describeWebChannel();
     if (webChannelLine) console.log(webChannelLine);
+    const operatorLine = describeOperatorRoute();
+    if (operatorLine) console.log(operatorLine);
     console.log(describePublicPersona(resolvePublicPersona(WORKSPACE_PATH)));
     console.log(`Workspace: ${WORKSPACE_PATH}`);
     console.log(`Endpoint: http://${HOST}:${PORT}/chat/completions`);
