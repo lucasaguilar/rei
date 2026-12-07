@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { createAgentStatusBridge } from "../agent-status/agent-status-bridge.js";
 import {
   HERDR_AGENT,
   HERDR_SOURCE,
@@ -648,5 +649,125 @@ describe("release()", () => {
     await flushMicrotasks();
 
     expect(runner).not.toHaveBeenCalled();
+  });
+
+  it("integrates with AgentStatusBridge to emit report-agent, report-agent-session, and release-agent", async () => {
+    const calls: string[][] = [];
+    const cwd = path.resolve("/repo");
+    let seq = 800;
+    const reporter = new HerdrReporter({
+      env: VALID_ENV,
+      runner: async (_bin, args) => {
+        calls.push(args);
+      },
+      now: () => seq++,
+      resumeContext: { workspacePath: cwd, launchCwd: cwd },
+    });
+
+    const bridge = createAgentStatusBridge([reporter], { workingDelayMs: 25 });
+    bridge.onReady("s1", "daily");
+    await flushMicrotasks();
+
+    // Fast command (< workingDelayMs) emits report-agent-session without flickering working/idle.
+    await bridge.trackSubmit(
+      async () => {},
+      () => ({ sessionId: "s2", persona: "daily" }),
+    );
+    await flushMicrotasks();
+
+    // Slow submit (> workingDelayMs) emits working then idle.
+    await bridge.trackSubmit(
+      async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      },
+      () => ({ sessionId: "s2", persona: "daily" }),
+    );
+    await flushMicrotasks();
+
+    bridge.onUserQuit();
+    await bridge.onExit();
+    await flushMicrotasks();
+
+    expect(calls).toEqual([
+      [
+        "pane",
+        "report-agent",
+        "w1:p1",
+        "--source",
+        "rei",
+        "--agent",
+        "rei",
+        "--state",
+        "idle",
+        "--seq",
+        "800",
+        "--agent-session-id",
+        "s1",
+        "--",
+        "rei",
+        "chat",
+        "--session",
+        "s1",
+        "--persona",
+        "daily",
+      ],
+      [
+        "pane",
+        "report-agent-session",
+        "w1:p1",
+        "--source",
+        "rei",
+        "--agent",
+        "rei",
+        "--seq",
+        "801",
+        "--agent-session-id",
+        "s2",
+        "--",
+        "rei",
+        "chat",
+        "--session",
+        "s2",
+        "--persona",
+        "daily",
+      ],
+      [
+        "pane",
+        "report-agent",
+        "w1:p1",
+        "--source",
+        "rei",
+        "--agent",
+        "rei",
+        "--state",
+        "working",
+        "--seq",
+        "802",
+      ],
+      [
+        "pane",
+        "report-agent",
+        "w1:p1",
+        "--source",
+        "rei",
+        "--agent",
+        "rei",
+        "--state",
+        "idle",
+        "--seq",
+        "803",
+      ],
+      [
+        "pane",
+        "release-agent",
+        "w1:p1",
+        "--source",
+        "rei",
+        "--agent",
+        "rei",
+        "--seq",
+        "804",
+      ],
+    ]);
   });
 });

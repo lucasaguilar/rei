@@ -166,6 +166,27 @@ See `docs/prompt-architecture.md` for the full pipeline.
 
 ---
 
+## Agent status reporting (CLI)
+
+REI reports live lifecycle state to external hosts (currently [Herdr](https://herdr.dev)) purely at the CLI boundary so core turn, command, and session modules stay unaware of any host. It is **CLI-only** — server channels (web, WhatsApp) do not report status.
+
+- **Contract (`src/cli/agent-status/agent-status-sink.ts`):** `AgentStatusSink` exposes `enabled`, `reportState(state, opts?)`, `syncSession(spec)`, and `release()`. The three states are `idle`, `working`, and `blocked`. Calls are fire-and-forget: sinks must never throw or block REI (`AgentStatusBridge` catches sink errors and swallows rejections).
+- **Hook points (`src/cli/agent-status/agent-status-bridge.ts`):**
+  - `src/cli/run-chat.ts` builds `AgentStatusBridge` over `defaultAgentStatusSinks(...)` and hooks `onReady`, `trackSubmit` (50 ms debounce so instant slash commands don't flicker), `wrapElicit` (reports `blocked` immediately while waiting on user input), `onUserQuit`, and `onExit`.
+  - `src/cli/run-cli.ts` wraps `ask` / `plan` / `agent` with `withAgentStatusOneShot` (50 ms delayed `working`, `SIGINT` + `finally` `release()`).
+- **The exit rule:**
+
+  ```
+  /exit or Ctrl+C  → onUserQuit → onExit → release()        (destination forgets REI)
+  PTY hangup       → stdin close → onExit → no release      (Herdr keeps resume_argv,
+                                                             relaunches `rei chat --session <id>`)
+  ```
+
+- **Herdr specifics (`src/cli/herdr/herdr-reporter.ts`):** `HerdrReporter` implements `AgentStatusSink` and activates only when `HERDR_ENV=1` and `HERDR_PANE_ID`, `HERDR_BIN_PATH`, `HERDR_SOCKET_PATH` are all set. It spawns `herdr` via `execFile` (no shell, 2 s timeout, monotonic `--seq`, latest-wins coalescing). `buildReiResumeArgv` builds the `rei chat --session ...` argv for Herdr restart recovery using the `rei` binary on `PATH` — dev invocations (`node dist/...`, `npm run dev`) and inline env vars (`REI_X=1 rei chat`) are not reproduced on restore.
+- **Adding a sink:** implement `AgentStatusSink`, gate `enabled` on the sink's own environment/config, and register it in `defaultAgentStatusSinks()` (`src/cli/agent-status/default-sinks.ts`).
+
+---
+
 ## Recommended setup for local models
 
 - **Agent model:** a tool-trained model (e.g. `qwen/qwen3.6-35b-a3b` MoE — fast/cool, or `qwen3.6-27b`).
