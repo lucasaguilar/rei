@@ -77,7 +77,7 @@ export async function runCli(args: string[]): Promise<void> {
         console.error(`Usage: rei [--workspace <path>] ${command} "<prompt>"`);
         process.exit(1);
       }
-      await withAgentStatusOneShot(defaultAgentStatusSinks({}), () =>
+      await withAgentStatusOneShot(defaultAgentStatusSinks(), () =>
         runOneShot(agent, workspacePath, ONE_SHOT[command], task, {
           metrics: parsed.metrics,
           verbose: parsed.verbose,

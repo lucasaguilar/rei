@@ -1,4 +1,9 @@
-export type { AgentSessionSpec, AgentState, AgentStatusSink } from "./agent-status-sink.js";
+export type {
+  AgentSessionSpec,
+  AgentState,
+  AgentStatusContext,
+  AgentStatusSink,
+} from "./agent-status-sink.js";
 export {
   AgentStatusBridge,
   createAgentStatusBridge,

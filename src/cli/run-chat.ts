@@ -1,6 +1,5 @@
 import * as readline from "readline";
 import type { Agent } from "../core/agent.js";
-
 import { getWelcomeMessage } from "./constants/chat.constants.js";
 import { restoreTerminalScreen, syncTerminalScreen } from "./theme/terminal-screen.js";
 import { refreshActiveArtifacts, renderStartupGauge, stickyIndicators } from "./helpers/startup-gauge.helper.js";
@@ -66,7 +65,8 @@ export async function runChat(
     return;
   }
 
-  const status = createAgentStatusBridge(defaultAgentStatusSinks({ workspacePath, noAutoIndex: !autoIndex }));
+  const statusSinks = defaultAgentStatusSinks({ workspacePath, noAutoIndex: !autoIndex });
+  const status = createAgentStatusBridge(statusSinks);
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   // Bracketed paste: the terminal wraps pasted text in \e[200~ … \e[201~ (Node emits
