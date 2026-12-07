@@ -21,6 +21,7 @@ import { createWhatsAppReplica, type WhatsAppReplica } from "./whatsapp-replica.
 import { createBackendApi } from "./backend-api.js";
 import { sendWhatsAppText } from "./whatsapp-send.js";
 import { createReplyWindow, REPLY_WINDOW_S } from "./whatsapp-window.js";
+import type { OperatorDelivery, OperatorOutcome } from "./operator-delivery.js";
 
 /**
  * Sends a reply and records it in the replica — only when it was delivered: the replica shows
@@ -57,7 +58,7 @@ export function createWhatsAppChannel(
   agent: Agent,
   workspacePath: string,
   replica: WhatsAppReplica = createWhatsAppReplica(createBackendApi()),
-): WhatsAppWebhookDeps {
+): WhatsAppWebhookDeps & OperatorDelivery {
   const channel = createPublicChannel(agent, workspacePath, "wa", "whatsapp");
   const perMinute = turnsPerMinute();
   const rateCheck = createRateLimiter(perMinute);
@@ -161,7 +162,33 @@ export function createWhatsAppChannel(
     waLog(`status ${status.status} for ${who} (msg ${maskMessageId(status.id)})`);
   };
 
-  return { handleInbound, onStatus };
+  const deliverOperator: OperatorDelivery["deliverOperator"] = async (to, { content }) => {
+    let outcome: OperatorOutcome = "send_failed";
+    // In the number's queue: after the reply being written now, and before the next turn reads the
+    // session.
+    await channel.enqueue(to, async () => {
+      // Meta would take it with a 200 and fail it later (131047), where nobody is waiting.
+      if (!replyWindow.isOpen(to)) {
+        waLog(`✗ operator message to ${maskNumber(to)} not sent: outside the 24h reply window`);
+        outcome = "window_closed";
+        return;
+      }
+      const accessToken = process.env.WHATSAPP_ACCESS_TOKEN ?? "";
+      const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID ?? "";
+      if (!accessToken || !phoneNumberId) {
+        waError("cannot send an operator message: WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID not set");
+        return;
+      }
+      const sent = await sendWhatsAppText(to, content, accessToken, phoneNumberId);
+      if (!sent.ok) return; // already logged, with Graph's answer
+      // Only now: the agent must not believe the customer was told what never reached them.
+      await channel.note(to, { role: "assistant", content });
+      outcome = "delivered";
+    });
+    return outcome;
+  };
+
+  return { handleInbound, onStatus, deliverOperator };
 }
 
 /**

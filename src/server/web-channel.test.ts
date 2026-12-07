@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createWebChannel, type WebMessage } from "./web-channel.js";
 import type { PublicChannel } from "./public-channel.js";
+import { createWebEvents } from "./web-events.js";
 import type { ChannelInbound, ChannelReplica } from "./channel-replica.js";
 import type { ConversationStatus } from "./backend-api.js";
 
@@ -148,5 +149,37 @@ describe("createWebChannel", () => {
     expect(result.body.reply).toMatch(/something went wrong/i);
     expect(logs.join("\n")).toContain("model down");
     expect(logs.join("\n")).not.toContain(SESSION);
+  });
+
+  it("hands an operator's message to the visitor's open page, and keeps it in the session", async () => {
+    const { channel, notes, turns } = fakeChannel();
+    const { replica } = fakeReplica("human");
+    const events = createWebEvents();
+    const written: string[] = [];
+    events.open(SESSION, "203.0.113.7", { write: (c) => (written.push(c), true), on: () => {} });
+
+    const outcome = await createWebChannel(channel, replica, undefined, events).deliverOperator(SESSION, {
+      content: "Hola, soy Martín",
+      operatorName: "Martín",
+    });
+
+    expect(outcome).toBe("delivered");
+    expect(written.join("")).toContain(
+      JSON.stringify({ type: "operator", content: "Hola, soy Martín", operator_name: "Martín" }),
+    );
+    expect(notes).toEqual([{ key: SESSION, role: "assistant", content: "Hola, soy Martín" }]);
+    expect(turns).toHaveLength(0);
+  });
+
+  it("says the visitor is gone when no page listens — and still keeps it, for when they return", async () => {
+    const { channel, notes } = fakeChannel();
+    const { replica } = fakeReplica("human");
+
+    const outcome = await createWebChannel(channel, replica, undefined, createWebEvents()).deliverOperator(SESSION, {
+      content: "¿Seguís ahí?",
+    });
+
+    expect(outcome).toBe("visitor_offline");
+    expect(notes).toEqual([{ key: SESSION, role: "assistant", content: "¿Seguís ahí?" }]);
   });
 });

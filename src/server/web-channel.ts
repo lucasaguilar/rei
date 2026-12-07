@@ -13,6 +13,8 @@ import { createBackendApi } from "./backend-api.js";
 import { createChannelReplica, type ChannelReplica } from "./channel-replica.js";
 import { createPublicChannel, isSlashCommand, type PublicChannel } from "./public-channel.js";
 import { createRateLimiter } from "./whatsapp-limits.js";
+import { createWebEvents, type WebEvents } from "./web-events.js";
+import type { OperatorDelivery, OperatorOutcome } from "./operator-delivery.js";
 
 export interface WebMessage {
   /** Validated by the transport: a plain token, safe as part of a file name. */
@@ -83,21 +85,25 @@ function skipLeadingBlank(onText: (text: string) => void): (text: string) => voi
   };
 }
 
-/** Wires the channel the server runs: its own sessions (`web-<session_id>.json`) and the replica. */
-export function createWebChannelFor(agent: Agent, workspacePath: string): WebChannel {
+/**
+ * Wires the channel the server runs: its own sessions (`web-<session_id>.json`), the replica, and
+ * the open pages `events` holds — the server's one registry, the one the event route fills.
+ */
+export function createWebChannelFor(agent: Agent, workspacePath: string, events: WebEvents): WebChannel & OperatorDelivery {
   const replica = createChannelReplica(createBackendApi(), {
     channel: "web",
     maskKey: (key) => maskSession(key),
     logError: webError,
   });
-  return createWebChannel(createPublicChannel(agent, workspacePath, "web", "plain"), replica);
+  return createWebChannel(createPublicChannel(agent, workspacePath, "web", "plain"), replica, webLimits(), events);
 }
 
 export function createWebChannel(
   channel: PublicChannel,
   replica: ChannelReplica,
   limits: WebLimits = webLimits(),
-): WebChannel {
+  events: WebEvents = createWebEvents(),
+): WebChannel & OperatorDelivery {
   const perSession = createRateLimiter(limits.perSession);
   const perIp = createRateLimiter(limits.perIp);
 
@@ -162,6 +168,20 @@ export function createWebChannel(
         result = await handleAccepted(msg, onText);
       });
       return result!;
+    },
+
+    async deliverOperator(sessionId, { content, operatorName }) {
+      let outcome: OperatorOutcome = "visitor_offline";
+      // In the visitor's queue, so it lands in the session after the answer being written now.
+      await channel.enqueue(sessionId, async () => {
+        const event = { type: "operator" as const, content, ...(operatorName ? { operator_name: operatorName } : {}) };
+        if (events.publish(sessionId, event)) outcome = "delivered";
+        else webLog(`✗ operator message to ${maskSession(sessionId)}: no page open`);
+        // Either way: the store has it, so the visitor sees it on their return, and the agent must
+        // know it was said.
+        await channel.note(sessionId, { role: "assistant", content });
+      });
+      return outcome;
     },
   };
 }
