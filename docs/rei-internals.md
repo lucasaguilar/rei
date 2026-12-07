@@ -170,10 +170,10 @@ See `docs/prompt-architecture.md` for the full pipeline.
 
 REI reports live lifecycle state to external hosts (currently [Herdr](https://herdr.dev)) purely at the CLI boundary so core turn, command, and session modules stay unaware of any host. It is **CLI-only** — server channels (web, WhatsApp) do not report status.
 
-- **Contract (`src/cli/agent-status/agent-status-sink.ts`):** `AgentStatusSink` exposes `enabled`, `reportState(state, opts?)`, `syncSession(spec)`, and `release()`. The three states are `idle`, `working`, and `blocked`. Calls are fire-and-forget: sinks must never throw or block REI (`AgentStatusBridge` catches sink errors and swallows rejections).
+- **Contract (`src/cli/agent-status/agent-status-sink.ts`):** `AgentStatusSink` exposes `enabled`, `reportState(state, opts?)`, `syncSession(spec)`, and `release()`, with optional launch metadata passed via `AgentStatusContext`. The three states are `idle`, `working`, and `blocked`. Calls are fire-and-forget: sinks must never throw or block REI (`AgentStatusBridge` catches sink errors and swallows rejections). `release()` is only invoked once the sink has been claimed by at least one `reportState()` call (fast one-shots that exit before the 50 ms debounce skip both `working` and `release()`), and must remain idempotent.
 - **Hook points (`src/cli/agent-status/agent-status-bridge.ts`):**
-  - `src/cli/run-chat.ts` builds `AgentStatusBridge` over `defaultAgentStatusSinks(...)` and hooks `onReady`, `trackSubmit` (50 ms debounce so instant slash commands don't flicker), `wrapElicit` (reports `blocked` immediately while waiting on user input), `onUserQuit`, and `onExit`.
-  - `src/cli/run-cli.ts` wraps `ask` / `plan` / `agent` with `withAgentStatusOneShot` (50 ms delayed `working`, `SIGINT` + `finally` `release()`).
+  - `src/cli/run-chat.ts` builds `AgentStatusBridge` over `defaultAgentStatusSinks(ctx)` and hooks `onReady`, `trackSubmit` (50 ms debounce so instant slash commands don't flicker), `wrapElicit` (reports `blocked` immediately while waiting on user input), `onUserQuit`, and `onExit`.
+  - `src/cli/run-cli.ts` wraps `ask` / `plan` / `agent` with `withAgentStatusOneShot` over `defaultAgentStatusSinks()` (50 ms delayed `working`, `SIGINT` + `finally` `release()` if claimed).
 - **The exit rule:**
 
   ```

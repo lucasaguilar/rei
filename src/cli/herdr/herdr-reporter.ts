@@ -3,6 +3,7 @@ import * as path from "node:path";
 import type {
   AgentSessionSpec,
   AgentState,
+  AgentStatusContext,
   AgentStatusSink,
 } from "../agent-status/agent-status-sink.js";
 
@@ -24,12 +25,7 @@ export interface HerdrEnvConfig {
 
 export type HerdrSessionSpec = AgentSessionSpec;
 
-export interface HerdrResumeContext {
-  workspacePath?: string;
-  launchCwd?: string;
-  noAutoIndex?: boolean;
-  verbose?: boolean;
-}
+export type HerdrResumeContext = AgentStatusContext;
 
 export type HerdrCommandRunner = (
   binPath: string,
