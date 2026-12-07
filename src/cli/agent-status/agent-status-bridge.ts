@@ -1,58 +1,46 @@
 import type { ElicitFn } from "../../chat/elicitation.js";
-import { isVerboseOutput } from "../../config/output-verbosity.js";
-import {
-  createHerdrReporter,
-  type HerdrReporter,
-  type HerdrSessionSpec,
-} from "./herdr-reporter.js";
+import type { AgentSessionSpec, AgentState, AgentStatusSink } from "./agent-status-sink.js";
 
 const DEFAULT_WORKING_DELAY_MS = 50;
 
-export interface HerdrChatBridgeOptions {
-  workspacePath: string;
-  noAutoIndex?: boolean;
-  reporter?: HerdrReporter;
+export interface AgentStatusBridgeOptions {
   /** Delay before reporting `working` so instant commands (/help, /mode, /index, /exit) don't flicker. */
   workingDelayMs?: number;
 }
 
 /**
- * Decoupled Herdr lifecycle adapter for `runChat`. Wraps submission and elicitation at the UI
- * boundary so inner turn/command/shell modules stay completely unaware of Herdr.
+ * Decoupled lifecycle adapter for `runChat`. Tracks submission/elicitation nesting, debouncing, and
+ * explicit quit vs PTY hangup at the UI boundary and fans transitions out to enabled sinks.
  */
-export class HerdrChatBridge {
-  private readonly reporter: HerdrReporter;
+export class AgentStatusBridge {
+  private readonly sinks: AgentStatusSink[];
   private readonly workingDelayMs: number;
 
+  private _currentState?: AgentState;
   private userQuit = false;
   private submitDepth = 0;
   private blockedDepth = 0;
   private workingTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(options: HerdrChatBridgeOptions) {
-    this.reporter =
-      options.reporter ??
-      createHerdrReporter({
-        resumeContext: {
-          workspacePath: options.workspacePath,
-          launchCwd: process.cwd(),
-          noAutoIndex: options.noAutoIndex,
-          verbose: isVerboseOutput(),
-        },
-      });
+  constructor(sinks: AgentStatusSink[], options: AgentStatusBridgeOptions = {}) {
+    this.sinks = sinks.filter((s) => s.enabled);
     this.workingDelayMs = options.workingDelayMs ?? DEFAULT_WORKING_DELAY_MS;
   }
 
   get enabled(): boolean {
-    return this.reporter.enabled;
+    return this.sinks.length > 0;
   }
 
-  /** Claims the pane as `idle` and registers the initial session + resume command. */
+  get currentState(): AgentState | undefined {
+    return this._currentState;
+  }
+
+  /** Claims the destination as `idle` and registers the initial session. */
   onReady(sessionId: string, persona?: string): void {
-    this.reporter.reportState("idle", { session: { sessionId, persona } });
+    this.report("idle", { session: { sessionId, persona } });
   }
 
-  /** Marks an explicit user quit (/exit, Ctrl+C) so exit cleanup releases the pane. */
+  /** Marks an explicit user quit (/exit, Ctrl+C) so exit cleanup releases destinations. */
   onUserQuit(): void {
     this.userQuit = true;
     this.clearWorkingTimer();
@@ -60,28 +48,28 @@ export class HerdrChatBridge {
 
   /** Wraps `ElicitFn` to report `blocked` while waiting on the user, then `working` on resume. */
   wrapElicit(baseElicit: ElicitFn): ElicitFn {
-    if (!this.reporter.enabled) return baseElicit;
+    if (!this.enabled) return baseElicit;
 
     return async (req) => {
       this.blockedDepth += 1;
       this.clearWorkingTimer();
       if (!this.userQuit) {
-        this.reporter.reportState("blocked", { message: req.message });
+        this.report("blocked", { message: req.message });
       }
       try {
         return await baseElicit(req);
       } finally {
         this.blockedDepth -= 1;
         if (this.blockedDepth === 0 && !this.userQuit && this.submitDepth > 0) {
-          this.reporter.reportState("working");
+          this.report("working");
         }
       }
     };
   }
 
   /** Tracks input submission depth; reports `working` after `workingDelayMs` and `idle` on settle. */
-  async trackSubmit<T>(fn: () => Promise<T>, getSession: () => HerdrSessionSpec): Promise<T> {
-    if (!this.reporter.enabled) return fn();
+  async trackSubmit<T>(fn: () => Promise<T>, getSession: () => AgentSessionSpec): Promise<T> {
+    if (!this.enabled) return fn();
 
     this.submitDepth += 1;
     this.scheduleWorking();
@@ -90,49 +78,78 @@ export class HerdrChatBridge {
     } finally {
       this.submitDepth -= 1;
       if (!this.userQuit) {
-        this.reporter.syncSession(getSession());
+        this.syncAll(getSession());
       }
       if (this.submitDepth === 0) {
         this.clearWorkingTimer();
         if (
           !this.userQuit &&
           this.blockedDepth === 0 &&
-          this.reporter.currentState &&
-          this.reporter.currentState !== "idle"
+          this._currentState &&
+          this._currentState !== "idle"
         ) {
-          this.reporter.reportState("idle");
+          this.report("idle");
         }
       }
     }
   }
 
-  /** Releases the pane only on explicit user quit; PTY hangup on Herdr restart preserves resume_argv. */
+  /** Releases sinks only on explicit user quit; PTY hangup preserves resumable state. */
   async onExit(): Promise<void> {
     this.clearWorkingTimer();
-    if (this.userQuit) {
-      await this.reporter.release();
+    if (this.userQuit && this.enabled) {
+      await this.releaseAll();
     }
+  }
+
+  private report(
+    state: AgentState,
+    opts?: { message?: string; session?: AgentSessionSpec },
+  ): void {
+    if (!this.enabled) return;
+    this._currentState = state;
+    for (const sink of this.sinks) {
+      try {
+        sink.reportState(state, opts);
+      } catch {
+        // Sinks must never break the CLI.
+      }
+    }
+  }
+
+  private syncAll(spec: AgentSessionSpec): void {
+    for (const sink of this.sinks) {
+      try {
+        sink.syncSession(spec);
+      } catch {
+        // Sinks must never break the CLI.
+      }
+    }
+  }
+
+  private async releaseAll(): Promise<void> {
+    await Promise.allSettled(this.sinks.map((s) => Promise.resolve().then(() => s.release())));
   }
 
   private scheduleWorking(): void {
     if (
       this.blockedDepth > 0 ||
       this.userQuit ||
-      this.reporter.currentState === "working" ||
+      this._currentState === "working" ||
       this.workingTimer !== undefined
     ) {
       return;
     }
 
     if (this.workingDelayMs <= 0) {
-      this.reporter.reportState("working");
+      this.report("working");
       return;
     }
 
     this.workingTimer = setTimeout(() => {
       this.workingTimer = undefined;
       if (this.submitDepth > 0 && this.blockedDepth === 0 && !this.userQuit) {
-        this.reporter.reportState("working");
+        this.report("working");
       }
     }, this.workingDelayMs);
     this.workingTimer.unref?.();
@@ -145,12 +162,14 @@ export class HerdrChatBridge {
   }
 }
 
-export function createHerdrChatBridge(options: HerdrChatBridgeOptions): HerdrChatBridge {
-  return new HerdrChatBridge(options);
+export function createAgentStatusBridge(
+  sinks: AgentStatusSink[],
+  options?: AgentStatusBridgeOptions,
+): AgentStatusBridge {
+  return new AgentStatusBridge(sinks, options);
 }
 
-export interface HerdrOneShotOptions {
-  reporter?: HerdrReporter;
+export interface AgentStatusOneShotOptions {
   workingDelayMs?: number;
   onSigintExit?: (code: number) => void;
 }
@@ -159,15 +178,32 @@ export interface HerdrOneShotOptions {
  * Wraps a one-shot CLI run (`ask`, `plan`, `agent`) with delayed `working` reporting,
  * `SIGINT` release handling, and `finally` cleanup without modifying `runOneShot`.
  */
-export async function withHerdrOneShot<T>(
+export async function withAgentStatusOneShot<T>(
+  sinks: AgentStatusSink[],
   fn: () => Promise<T>,
-  options: HerdrOneShotOptions = {},
+  options: AgentStatusOneShotOptions = {},
 ): Promise<T> {
-  const reporter = options.reporter ?? createHerdrReporter();
-  if (!reporter.enabled) return fn();
+  const active = sinks.filter((s) => s.enabled);
+  if (active.length === 0) return fn();
 
   const workingDelayMs = options.workingDelayMs ?? DEFAULT_WORKING_DELAY_MS;
   const onSigintExit = options.onSigintExit ?? ((code: number) => process.exit(code));
+
+  let claimed = false;
+  const reportWorking = (): void => {
+    claimed = true;
+    for (const sink of active) {
+      try {
+        sink.reportState("working");
+      } catch {
+        // Sinks must never break the CLI.
+      }
+    }
+  };
+  const releaseAll = async (): Promise<void> => {
+    if (!claimed) return;
+    await Promise.allSettled(active.map((s) => Promise.resolve().then(() => s.release())));
+  };
 
   let workingTimer: ReturnType<typeof setTimeout> | undefined;
   const clearTimer = (): void => {
@@ -177,11 +213,11 @@ export async function withHerdrOneShot<T>(
   };
 
   if (workingDelayMs <= 0) {
-    reporter.reportState("working");
+    reportWorking();
   } else {
     workingTimer = setTimeout(() => {
       workingTimer = undefined;
-      reporter.reportState("working");
+      reportWorking();
     }, workingDelayMs);
     workingTimer.unref?.();
   }
@@ -191,7 +227,7 @@ export async function withHerdrOneShot<T>(
     if (sigintHandled) return;
     sigintHandled = true;
     clearTimer();
-    void reporter.release().finally(() => {
+    void releaseAll().finally(() => {
       onSigintExit(130);
     });
   };
@@ -203,7 +239,7 @@ export async function withHerdrOneShot<T>(
     process.off("SIGINT", onSigint);
     clearTimer();
     if (!sigintHandled) {
-      await reporter.release();
+      await releaseAll();
     }
   }
 }

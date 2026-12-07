@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
 import * as path from "node:path";
+import type {
+  AgentSessionSpec,
+  AgentState,
+  AgentStatusSink,
+} from "../agent-status/agent-status-sink.js";
 
 export const HERDR_SOURCE = "rei";
 export const HERDR_AGENT = "rei";
@@ -9,7 +14,7 @@ const MAX_RESUME_ARGS = 64;
 const MAX_RESUME_BYTES = 8192;
 const MAX_MESSAGE_CHARS = 200;
 
-export type HerdrAgentState = "idle" | "working" | "blocked";
+export type HerdrAgentState = AgentState;
 
 export interface HerdrEnvConfig {
   paneId: string;
@@ -17,10 +22,7 @@ export interface HerdrEnvConfig {
   socketPath: string;
 }
 
-export interface HerdrSessionSpec {
-  sessionId: string;
-  persona?: string;
-}
+export type HerdrSessionSpec = AgentSessionSpec;
 
 export interface HerdrResumeContext {
   workspacePath?: string;
@@ -148,7 +150,7 @@ function createDefaultRunner(env?: NodeJS.ProcessEnv): HerdrCommandRunner {
  * Non-blocking reporter for Herdr pane lifecycle state, resume commands, and release.
  * Coalesces rapid state changes to a single in-flight CLI invocation with latest-wins semantics.
  */
-export class HerdrReporter {
+export class HerdrReporter implements AgentStatusSink {
   private readonly config: HerdrEnvConfig | null;
   private readonly runner: HerdrCommandRunner;
   private readonly timeoutMs: number;
@@ -161,7 +163,6 @@ export class HerdrReporter {
   private activeAbort: AbortController | null = null;
   private released = false;
   private hasReportedState = false;
-  private _currentState?: HerdrAgentState;
   private pendingState?: { state: HerdrAgentState; message?: string };
   private currentSession?: { sessionId?: string; resumeArgv?: string[] };
   private lastSessionKey?: string;
@@ -179,10 +180,6 @@ export class HerdrReporter {
     return this.config !== null;
   }
 
-  get currentState(): HerdrAgentState | undefined {
-    return this._currentState;
-  }
-
   /** Queues a semantic agent state report (`idle`, `working`, or `blocked`). */
   reportState(
     state: HerdrAgentState,
@@ -190,7 +187,6 @@ export class HerdrReporter {
   ): void {
     if (!this.config || this.released) return;
 
-    this._currentState = state;
     if (opts?.session) {
       this.stageSession(opts.session);
     }

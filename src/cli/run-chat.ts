@@ -41,7 +41,7 @@ import {
   getActiveSessionId,
 } from "../chat/session-store.js";
 import { acquireOrWarn, releaseSessionLock } from "../chat/session-lock.js";
-import { createHerdrChatBridge } from "./herdr/herdr-lifecycle.js";
+import { createAgentStatusBridge, defaultAgentStatusSinks } from "./agent-status/index.js";
 
 export async function runChat(
   agent: Agent,
@@ -66,7 +66,7 @@ export async function runChat(
     return;
   }
 
-  const herdr = createHerdrChatBridge({ workspacePath, noAutoIndex: !autoIndex });
+  const status = createAgentStatusBridge(defaultAgentStatusSinks({ workspacePath, noAutoIndex: !autoIndex }));
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   // Bracketed paste: the terminal wraps pasted text in \e[200~ … \e[201~ (Node emits
@@ -109,7 +109,7 @@ export async function runChat(
   const state: ChatUIState = new Proxy(uiState, {
     set(target, prop, value) {
       if (prop === "running" && value === false) {
-        herdr.onUserQuit();
+        status.onUserQuit();
         exitResolve();
       }
       return Reflect.set(target, prop, value);
@@ -235,7 +235,7 @@ export async function runChat(
     session,
     transcript,
     workspacePath,
-    elicit: herdr.wrapElicit(cliElicit.elicit),
+    elicit: status.wrapElicit(cliElicit.elicit),
     actions: {
       pushTranscript,
       streamText,
@@ -259,7 +259,7 @@ export async function runChat(
       cliElicit.deliver(answer);
       return;
     }
-    await herdr.trackSubmit(() => InputHandler.submitInput(inputContext), () => ({ sessionId: getActiveSessionId(), persona: session.persona }));
+    await status.trackSubmit(() => InputHandler.submitInput(inputContext), () => ({ sessionId: getActiveSessionId(), persona: session.persona }));
     // Pick up any files the turn just created (OCR output, generated files) so `@` finds them now.
     palette = buildPaletteSources(workspacePath);
   };
@@ -372,7 +372,7 @@ export async function runChat(
   }
 
   draw();
-  herdr.onReady(getActiveSessionId(), session.persona);
+  status.onReady(getActiveSessionId(), session.persona);
 
   // Wait for the chat loop to end: `/exit`, Ctrl+C, or stdin close.
   // The Proxy on `state` resolves this promise when `running` becomes false.
@@ -394,6 +394,6 @@ export async function runChat(
   ChatRenderer.clearUI();
   restoreTerminalScreen(); // the 'exit' hook would too; doing it here keeps the order explicit
   process.stdout.write("\x1b[?25h"); // Show cursor
-  await herdr.onExit();
+  await status.onExit();
   process.exit(0);
 }
