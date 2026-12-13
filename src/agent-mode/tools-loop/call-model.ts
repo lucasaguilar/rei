@@ -18,6 +18,9 @@ import { preserveThinkingEnabled } from "../../config/model-runtime.js";
 /** Last serialized prompt, for the opt-in REI_PROMPT_TRACE diff. Module-level: one live turn. */
 const promptTrace: { last?: string } = {};
 
+/** A shorter span means no stream was really watched — see `timed` in callModel. */
+const MIN_TIMED_GENERATION_MS = 50;
+
 export async function callModel(params: {
   provider: ModelProvider;
   messages: ChatMessage[];
@@ -123,13 +126,23 @@ export async function callModel(params: {
   // deciding what to do next belongs to the CALLER (tools-loop/repetition-recovery), which owns the
   // retry budget; saying anything here would announce an ending that the retry then contradicts.
 
+  // From the first fragment to the end: generation only, without the prefill before it.
+  const streamMs = streamed && firstDeltaAt.t ? Date.now() - firstDeltaAt.t : 0;
+  // Under this the response landed in one piece, and its tokens over ~0ms would inflate the turn's
+  // speed instead of measuring it.
+  const timed = streamMs >= MIN_TIMED_GENERATION_MS && (result.usage?.completionTokens ?? 0) > 0;
+  if (timed && result.usage) {
+    result.usage = {
+      ...result.usage,
+      decode: { tokens: result.usage.completionTokens ?? 0, ms: streamMs },
+    };
+  }
+
   logger.logInfo("[tools] Response", {
     streamed,
     ...(result.stoppedEarly ? { stoppedEarly: result.stoppedEarly } : {}),
     // deltaCount >> 1 proves token-by-token streaming; streamMs = span from first to last fragment.
-    ...(streamed
-      ? { deltaCount, streamMs: firstDeltaAt.t ? Date.now() - firstDeltaAt.t : 0 }
-      : {}),
+    ...(streamed ? { deltaCount, streamMs } : {}),
     finishReason: result.finishReason,
     toolCalls: result.toolCalls.map((tc) => tc.function.name),
     contentPreview: result.content.slice(0, 120),
