@@ -79,4 +79,33 @@ describe("callModel", () => {
 
     expect(chunks).toEqual([]);
   });
+
+  it("times a streamed call's generation, from its first fragment to its end", async () => {
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(1_000); // prefill: not part of the window
+    const provider = {
+      streamChatWithTools: vi.fn(async (_m: unknown, _t: unknown, onDelta: (d: unknown) => void) => {
+        clock.mockReturnValue(3_000); // first token
+        onDelta({ type: "reasoning", content: "a" });
+        clock.mockReturnValue(13_000); // last token
+        return makeResult({ usage: { promptTokens: 11_327, completionTokens: 813 } });
+      }),
+    } as unknown as ModelProvider;
+
+    const out = await callModel({ provider, messages: [], tools: [], logger: fakeLogger });
+
+    expect(out.usage?.decode).toEqual({ tokens: 813, ms: 10_000 });
+  });
+
+  it("does not time a call whose generation was never observed", async () => {
+    const provider = {
+      completeChatWithTools: vi.fn(async () =>
+        makeResult({ usage: { promptTokens: 100, completionTokens: 50 } }),
+      ),
+    } as unknown as ModelProvider;
+
+    const out = await callModel({ provider, messages: [], tools: [], logger: fakeLogger });
+
+    expect(out.usage?.decode).toBeUndefined();
+  });
 });
