@@ -838,6 +838,13 @@ over SSH, and follow every session from one place on your main computer. Inside 
 automatically shows when it is idle, working, or waiting on you, and reopens the same session if
 the Herdr server restarts — nothing to configure.
 
+**[Orca](https://github.com/stablyai/orca)** — opt-in: run `REI_ORCA_STATUS=1 rei` in an Orca
+terminal and the pane shows REI as idle, working, or waiting on you; nothing else to configure.
+Terminal and one-shot CLI only — Orca's chat mode (ACP) is not supported. Until Orca ships a
+release with the generic custom-agent route (stablyai/orca#67298), REI borrows OpenCode's hook
+route and the pane is labelled "OpenCode" — REI is not affiliated with OpenCode. Once Orca ships
+the route, the pane is labelled "rei".
+
 ### REI Desktop (experimental)
 
 The same `rei chat`, in its own window, on a CRT:
