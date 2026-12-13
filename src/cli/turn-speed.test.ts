@@ -54,3 +54,38 @@ describe("tokens per second, when the stream was never observed", () => {
     expect(speedText).not.toContain("NaN");
   });
 });
+
+/**
+ * An agent turn is several model calls with tools — and sometimes the user — in between. The
+ * turn's speed was every call's output divided by first-token-to-end of the WHOLE turn, so the
+ * window also held tool runs, the prefill of every later call, and an `ask_user` wait. A real run
+ * on oMLX decoding at ~80 tok/s reported 5.3 tok/s because 4.5 minutes of it were the user reading.
+ */
+describe("tokens per second, across an agent turn with tool calls", () => {
+  it("measures only the time the model spent generating", () => {
+    const t0 = 1_000_000;
+    // The real turn: 6 calls, 1599 tokens decoded in 20.09s, inside a 300.9s turn.
+    const { speedText } = turnTiming({
+      outputTokens: 1599,
+      callingModelTime: t0,
+      startTime: t0,
+      firstTokenTime: t0 + 750,
+      endTime: t0 + 300_900,
+      decode: { tokens: 1599, ms: 20_091 },
+    });
+    expect(speedText).toBe("79.6 tok/s"); // was "5.3 tok/s"
+  });
+
+  it("falls back to the turn window when no call's generation was timed", () => {
+    const t0 = 1_000_000;
+    const { speedText } = turnTiming({
+      outputTokens: 300,
+      callingModelTime: t0,
+      startTime: t0,
+      firstTokenTime: t0 + 2_000,
+      endTime: t0 + 12_000,
+      decode: { tokens: 0, ms: 0 },
+    });
+    expect(speedText).toBe("30.0 tok/s");
+  });
+});

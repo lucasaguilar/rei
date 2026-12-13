@@ -92,7 +92,15 @@ export async function runOneShot(
   const ttft = firstToken ? (firstToken - start) / 1000 : total;
   const usage = agent.getLastTurnUsage();
   const out = usage?.completionTokens;
-  const speed = out && total > ttft ? (out / (total - ttft)).toFixed(1) : "n/a";
+  // The calls' own generation time when it was measured: the turn's clock also holds tool runs and
+  // every later call's prefill. Otherwise the old whole-turn average, marked as such.
+  const decode = usage?.decode;
+  const speed =
+    decode && decode.tokens > 0 && decode.ms > 0
+      ? (decode.tokens / (decode.ms / 1000)).toFixed(1)
+      : out && total > ttft
+        ? `${(out / (total - ttft)).toFixed(1)}(avg)`
+        : "n/a";
 
   process.stderr.write(
     `\n[metrics] mode=${mode} ttft=${ttft.toFixed(2)}s total=${total.toFixed(2)}s ` +
