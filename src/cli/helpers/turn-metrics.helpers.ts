@@ -68,6 +68,7 @@ export function reportTurnMetrics(params: {
     callingModelTime,
     startTime,
     outputTokens: recTokens,
+    decode: realUsage?.decode,
   });
   const { prepMs, ttftMs, speedText } = timing;
 
