@@ -3,7 +3,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
-  ORCA_HOOK_ROUTE,
   OrcaReporter,
   readOrcaEnv,
   type OrcaHookPost,
@@ -27,12 +26,15 @@ function recorder(): { posts: OrcaHookPost[]; poster: OrcaPoster } {
   return { posts, poster: async (p) => void posts.push(p) };
 }
 
+const events = (posts: OrcaHookPost[]) => posts.map((p) => p.body.payload.hook_event_name);
+const routes = (posts: OrcaHookPost[]) => posts.map((p) => p.url.slice(p.url.indexOf("/hook/")));
+
 function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe("readOrcaEnv", () => {
-  it("is disabled unless REI_ORCA_STATUS=1, because the probe borrows another agent's route", () => {
+  it("is disabled unless REI_ORCA_STATUS=1, because Orca builds without /hook/custom label the pane OpenCode", () => {
     expect(readOrcaEnv({ ...BASE_ENV, REI_ORCA_STATUS: undefined })).toBeNull();
   });
 
@@ -54,7 +56,7 @@ describe("readOrcaEnv", () => {
 });
 
 describe("OrcaReporter", () => {
-  it("maps working/idle/blocked to the hook events Orca normalizes as working/done/waiting", async () => {
+  it("maps working/blocked/idle to the Claude-style events Orca reads as working/waiting/done", async () => {
     const { posts, poster } = recorder();
     const r = new OrcaReporter({ env: BASE_ENV, poster });
     r.reportState("working");
@@ -63,19 +65,15 @@ describe("OrcaReporter", () => {
     await settle();
     r.reportState("idle");
     await settle();
-    expect(posts.map((p) => p.body.payload.hook_event_name)).toEqual([
-      "SessionBusy",
-      "PermissionRequest",
-      "SessionIdle",
-    ]);
+    expect(events(posts)).toEqual(["UserPromptSubmit", "PermissionRequest", "Stop"]);
   });
 
-  it("posts the pane envelope and token to the loopback hook route", async () => {
+  it("reports as itself on Orca's generic /hook/custom route", async () => {
     const { posts, poster } = recorder();
     const r = new OrcaReporter({ env: BASE_ENV, poster });
     r.reportState("working", { session: { sessionId: "s-42" } });
     await settle();
-    expect(posts[0]!.url).toBe(`http://127.0.0.1:4100/hook/${ORCA_HOOK_ROUTE}`);
+    expect(posts[0]!.url).toBe("http://127.0.0.1:4100/hook/custom");
     expect(posts[0]!.token).toBe("env-token");
     expect(posts[0]!.body).toMatchObject({
       paneKey: "tab-1:pane-1",
@@ -84,7 +82,7 @@ describe("OrcaReporter", () => {
       launchToken: "launch-1",
       env: "production",
       version: "1",
-      payload: { hook_event_name: "SessionBusy", sessionID: "s-42" },
+      payload: { hook_event_name: "UserPromptSubmit", custom_agent_id: "rei", session_id: "s-42" },
     });
   });
 
@@ -103,7 +101,7 @@ describe("OrcaReporter", () => {
     unblock();
     await settle();
     await settle();
-    expect(posts.map((p) => p.body.payload.hook_event_name)).toEqual(["SessionBusy", "SessionIdle"]);
+    expect(events(posts)).toEqual(["UserPromptSubmit", "Stop"]);
   });
 
   it("leaves the pane idle on release and ignores later reports", async () => {
@@ -113,7 +111,37 @@ describe("OrcaReporter", () => {
     await r.release();
     r.reportState("working");
     await settle();
-    expect(posts.map((p) => p.body.payload.hook_event_name)).toEqual(["SessionBusy", "SessionIdle"]);
+    expect(events(posts)).toEqual(["UserPromptSubmit", "Stop"]);
+  });
+
+  it("falls back to OpenCode's route when an older Orca 404s /hook/custom, and stays there", async () => {
+    const posts: OrcaHookPost[] = [];
+    const poster: OrcaPoster = async (p) => {
+      posts.push(p);
+      return p.url.endsWith("/hook/custom") ? 404 : 204;
+    };
+    const r = new OrcaReporter({ env: BASE_ENV, poster });
+    r.reportState("working", { session: { sessionId: "s-42" } });
+    await settle();
+    r.reportState("idle");
+    await settle();
+    expect(routes(posts)).toEqual(["/hook/custom", "/hook/opencode", "/hook/opencode"]);
+    expect(events(posts)).toEqual(["UserPromptSubmit", "SessionBusy", "SessionIdle"]);
+    expect(posts[1]!.body.payload).toMatchObject({ sessionID: "s-42" });
+  });
+
+  it("keeps the custom route when Orca is merely unreachable", async () => {
+    const posts: OrcaHookPost[] = [];
+    const poster: OrcaPoster = async (p) => {
+      posts.push(p);
+      throw new Error("ECONNREFUSED");
+    };
+    const r = new OrcaReporter({ env: BASE_ENV, poster });
+    r.reportState("working");
+    await settle();
+    r.reportState("idle");
+    await settle();
+    expect(routes(posts)).toEqual(["/hook/custom", "/hook/custom"]);
   });
 
   it("never throws into the agent when Orca is unreachable", async () => {
