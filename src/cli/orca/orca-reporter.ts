@@ -5,21 +5,22 @@ import type {
   AgentStatusSink,
 } from "../agent-status/agent-status-sink.js";
 
-/**
- * Orca's hook server only accepts a closed list of agent routes and 404s anything else, so this
- * probe borrows OpenCode's: its envelope is plain JSON and its events map 1:1 onto REI's three
- * states. Once Orca ships `/hook/rei`, this constant (and the opt-in gate) is all that changes.
- */
-export const ORCA_HOOK_ROUTE = "opencode";
+export const ORCA_CUSTOM_AGENT_ID = "rei";
 
 const POST_TIMEOUT_MS = 2000;
 const MAX_MESSAGE_CHARS = 200;
 
-// Orca's normalizer reads SessionBusy as working, SessionIdle as done, PermissionRequest as waiting.
-const EVENT_BY_STATE: Record<AgentState, string> = {
-  working: "SessionBusy",
-  idle: "SessionIdle",
-  blocked: "PermissionRequest",
+type OrcaRoute = "custom" | "opencode";
+
+/**
+ * Orca's generic `/hook/custom` route (stablyai/orca#67298) lets REI report as itself, with the
+ * Claude-compatible lifecycle events Orca already shares across agents. Orca builds without it
+ * answer 404, and there REI falls back to OpenCode's route, whose events also map 1:1 onto REI's
+ * three states, at the cost of the pane being labelled "OpenCode".
+ */
+const EVENT_BY_ROUTE: Record<OrcaRoute, Record<AgentState, string>> = {
+  custom: { working: "UserPromptSubmit", blocked: "PermissionRequest", idle: "Stop" },
+  opencode: { working: "SessionBusy", blocked: "PermissionRequest", idle: "SessionIdle" },
 };
 
 export interface OrcaEnvConfig {
@@ -47,7 +48,8 @@ export interface OrcaHookPost {
   };
 }
 
-export type OrcaPoster = (post: OrcaHookPost, timeoutMs: number) => Promise<void>;
+/** Resolves with the HTTP status when one is known; the route fallback keys off a 404. */
+export type OrcaPoster = (post: OrcaHookPost, timeoutMs: number) => Promise<number | void>;
 
 export interface OrcaReporterOptions {
   env?: NodeJS.ProcessEnv;
@@ -95,12 +97,13 @@ export function readOrcaEnv(env: NodeJS.ProcessEnv = process.env): OrcaEnvConfig
 }
 
 const defaultPoster: OrcaPoster = async (post, timeoutMs) => {
-  await fetch(post.url, {
+  const response = await fetch(post.url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Orca-Agent-Hook-Token": post.token },
     body: JSON.stringify(post.body),
     signal: AbortSignal.timeout(timeoutMs),
   });
+  return response.status;
 };
 
 /** Reports REI's lifecycle to the Orca pane it runs in. Latest state wins; one post in flight. */
@@ -113,6 +116,7 @@ export class OrcaReporter implements AgentStatusSink {
   private flushing: Promise<void> | null = null;
   private released = false;
   private reported = false;
+  private route: OrcaRoute = "custom";
 
   constructor(options: OrcaReporterOptions = {}) {
     this.env = options.env ?? process.env;
@@ -154,15 +158,34 @@ export class OrcaReporter implements AgentStatusSink {
   }
 
   private async send(next: { state: AgentState; message?: string }): Promise<void> {
+    const status = await this.post(this.route, next);
+    // Only a 404 proves the route is missing; a network error says nothing about the Orca build.
+    if (status === 404 && this.route === "custom") {
+      this.route = "opencode";
+      await this.post("opencode", next);
+    }
+  }
+
+  private async post(
+    route: OrcaRoute,
+    next: { state: AgentState; message?: string },
+  ): Promise<number | void> {
     const cfg = readOrcaEnv(this.env);
     if (!cfg) return;
-    const payload: OrcaHookPost["body"]["payload"] = { hook_event_name: EVENT_BY_STATE[next.state] };
-    if (this.sessionId) payload.sessionID = this.sessionId;
+    const payload: OrcaHookPost["body"]["payload"] = {
+      hook_event_name: EVENT_BY_ROUTE[route][next.state],
+    };
+    if (route === "custom") {
+      payload.custom_agent_id = ORCA_CUSTOM_AGENT_ID;
+      if (this.sessionId) payload.session_id = this.sessionId;
+    } else if (this.sessionId) {
+      payload.sessionID = this.sessionId;
+    }
     if (next.message) payload.message = next.message.slice(0, MAX_MESSAGE_CHARS);
     try {
-      await this.poster(
+      return await this.poster(
         {
-          url: `http://127.0.0.1:${cfg.port}/hook/${ORCA_HOOK_ROUTE}`,
+          url: `http://127.0.0.1:${cfg.port}/hook/${route}`,
           token: cfg.token,
           body: {
             paneKey: cfg.paneKey,
