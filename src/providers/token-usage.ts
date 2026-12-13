@@ -43,5 +43,12 @@ export function mergeTurnUsage(
   // A call that reported no prompt count leaves the previous "current" reading standing, rather
   // than resetting the gauge to zero on one silent response.
   const lastPromptTokens = next.promptTokens ?? current?.lastPromptTokens;
-  return { promptTokens, completionTokens, lastPromptTokens };
+  const decode =
+    current?.decode || next.decode
+      ? {
+          tokens: (current?.decode?.tokens ?? 0) + (next.decode?.tokens ?? 0),
+          ms: (current?.decode?.ms ?? 0) + (next.decode?.ms ?? 0),
+        }
+      : undefined;
+  return { promptTokens, completionTokens, lastPromptTokens, ...(decode ? { decode } : {}) };
 }
