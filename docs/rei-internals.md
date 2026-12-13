@@ -168,7 +168,7 @@ See `docs/prompt-architecture.md` for the full pipeline.
 
 ## Agent status reporting (CLI)
 
-REI reports live lifecycle state to external hosts (currently [Herdr](https://herdr.dev)) purely at the CLI boundary so core turn, command, and session modules stay unaware of any host. It is **CLI-only** — server channels (web, WhatsApp) do not report status.
+REI reports live lifecycle state to external hosts (currently [Herdr](https://herdr.dev) and [Orca](https://github.com/stablyai/orca)) purely at the CLI boundary so core turn, command, and session modules stay unaware of any host. It is **CLI-only** — server channels (web, WhatsApp) do not report status.
 
 - **Contract (`src/cli/agent-status/agent-status-sink.ts`):** `AgentStatusSink` exposes `enabled`, `reportState(state, opts?)`, `syncSession(spec)`, and `release()`, with optional launch metadata passed via `AgentStatusContext`. The three states are `idle`, `working`, and `blocked`. Calls are fire-and-forget: sinks must never throw or block REI (`AgentStatusBridge` catches sink errors and swallows rejections). `release()` is only invoked once the sink has been claimed by at least one `reportState()` call (fast one-shots that exit before the 50 ms debounce skip both `working` and `release()`), and must remain idempotent.
 - **Hook points (`src/cli/agent-status/agent-status-bridge.ts`):**
@@ -183,6 +183,7 @@ REI reports live lifecycle state to external hosts (currently [Herdr](https://he
   ```
 
 - **Herdr specifics (`src/cli/herdr/herdr-reporter.ts`):** `HerdrReporter` implements `AgentStatusSink` and activates only when `HERDR_ENV=1` and `HERDR_PANE_ID`, `HERDR_BIN_PATH`, `HERDR_SOCKET_PATH` are all set. It spawns `herdr` via `execFile` (no shell, 2 s timeout, monotonic `--seq`, latest-wins coalescing). `buildReiResumeArgv` builds the `rei chat --session ...` argv for Herdr restart recovery using the `rei` binary on `PATH` — dev invocations (`node dist/...`, `npm run dev`) and inline env vars (`REI_X=1 rei chat`) are not reproduced on restore.
+- **Orca specifics (`src/cli/orca/orca-reporter.ts`):** `OrcaReporter` implements `AgentStatusSink` and is **opt-in**: it activates only when `REI_ORCA_STATUS=1` and the pane exposes `ORCA_PANE_KEY` plus a hook port and token. Port and token are read from the `ORCA_AGENT_HOOK_ENDPOINT` file first, because the PTY's inherited env goes stale after Orca restarts. It POSTs a JSON envelope to Orca's loopback hook server (`working` → `SessionBusy`, `idle` → `SessionIdle`, `blocked` → `PermissionRequest`; latest-wins, one post in flight, 2 s timeout); `release()` leaves the pane idle. Orca accepts only a fixed list of agent routes (`/hook/rei` is a 404), so REI borrows `/hook/opencode` and **the pane is labelled "OpenCode"**. That is the reason for the opt-in. A generic custom-agent route has been proposed upstream; once it ships, only `ORCA_HOOK_ROUTE` changes and the opt-in goes away.
 - **Adding a sink:** implement `AgentStatusSink`, gate `enabled` on the sink's own environment/config, and register it in `defaultAgentStatusSinks()` (`src/cli/agent-status/default-sinks.ts`).
 
 ---
