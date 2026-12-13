@@ -32,3 +32,19 @@ describe("mergeTurnUsage across a turn that compacts", () => {
     expect(usage.lastPromptTokens).toBe(30_000);
   });
 });
+
+/** The turn's speed is decoded tokens over decoding time, so both have to add up across calls. */
+describe("mergeTurnUsage — decode timing", () => {
+  it("sums the timed generation of every call", () => {
+    let usage = mergeTurnUsage(undefined, { completionTokens: 60, decode: { tokens: 60, ms: 711 } });
+    usage = mergeTurnUsage(usage, { completionTokens: 813, decode: { tokens: 813, ms: 10_172 } });
+    expect(usage.decode).toEqual({ tokens: 873, ms: 10_883 });
+  });
+
+  it("leaves the timing standing when a call was not timed", () => {
+    let usage = mergeTurnUsage(undefined, { completionTokens: 60, decode: { tokens: 60, ms: 711 } });
+    usage = mergeTurnUsage(usage, { completionTokens: 40 });
+    expect(usage.decode).toEqual({ tokens: 60, ms: 711 });
+    expect(usage.completionTokens).toBe(100);
+  });
+});

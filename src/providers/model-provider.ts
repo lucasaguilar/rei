@@ -62,6 +62,11 @@ export interface TokenUsage {
    *  sticky gauge must show. It differs from the peak only when the history SHRANK mid-turn, i.e.
    *  after a compaction: the peak is then a state that no longer exists. */
   lastPromptTokens?: number;
+  /** Tokens of the calls whose generation was timed, and the time spent generating them. The
+   *  turn's speed is measured over this alone: an agent turn's wall clock also holds tool runs, the
+   *  prefill of every call, and waits on the user, and dividing by it reported ~5 tok/s for a model
+   *  decoding at 80. Absent when no call was observed streaming. */
+  decode?: { tokens: number; ms: number };
 }
 
 export interface ChatCompletionWithTools {
