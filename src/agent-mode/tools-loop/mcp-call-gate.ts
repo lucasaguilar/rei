@@ -36,13 +36,21 @@ function nameWords(name: string): string[] {
  */
 export function describeMcpRisk(tool: McpTool | undefined, calledName = tool?.name ?? ""): string | null {
   if (!tool) return `call an MCP tool REI has no description of (${calledName})`;
+  if (tool.autoApproved) return null;
 
   const a = tool.annotations;
   if (a?.readOnlyHint === true) return null;
 
   if (a?.readOnlyHint === false) {
-    // Per the MCP spec destructiveHint defaults to TRUE for a non-read-only tool.
-    const effect = a.destructiveHint === false ? "change data" : "delete or overwrite data";
+    // The spec defaults an absent destructiveHint to TRUE, and the gate still asks on that — but it
+    // does not SAY deletion: chrome-devtools leaves it unset even on evaluate_script, and a prompt
+    // that cries "delete or overwrite" at every page read teaches the user to answer y blindly.
+    const effect =
+      a.destructiveHint === true
+        ? "delete or overwrite data"
+        : a.destructiveHint === false
+          ? "change data"
+          : "change state (the server does not say whether it is destructive)";
     return a.openWorldHint ? `${effect} outside this machine (send / publish)` : effect;
   }
 
