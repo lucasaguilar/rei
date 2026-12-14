@@ -41,6 +41,12 @@ const INTENT_KEYWORDS: Array<{ triggers: RegExp; services: string[] }> = [
   { triggers: /\b(hoja|planilla|spreadsheet|sheet|excel)\b/i, services: ["sheet", "spreadsheet"] },
   { triggers: /\b(contacto|contactos|contact)\b/i, services: ["contact"] },
   { triggers: /\b(chat|espacio|space)\b/i, services: ["chat", "space"] },
+  // Names, not words like "page": every chrome-devtools tool ends in _page, and the per-server cap
+  // would then fill with close_page/resize_page before navigate_page and take_screenshot.
+  {
+    triggers: /\b(navegador|navega\w*|p[aá]gina|web|browser|captura|pantallazo|screenshot|abr[ií]\w*|open|url|sitio|site|chrome)\b/i,
+    services: ["navigate_page", "new_page", "list_pages", "take_screenshot", "take_snapshot"],
+  },
 ];
 
 function intentServices(query: string): string[] {
