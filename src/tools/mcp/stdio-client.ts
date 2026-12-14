@@ -9,6 +9,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { renderToolContent, type McpCallResultLike } from "./tool-content.js";
 import type {
   McpClient,
   McpTool,
@@ -114,16 +115,13 @@ export class StdioMcpClient implements McpClient {
       getToolCallOptions(),
     );
 
+    // An error is its message: saving an image the server attached to a failure helps no one.
     if (result.isError) {
-      const errorText = extractTextContent(
-        result as { content?: Array<{ type: string; text?: string }> },
-      );
+      const errorText = extractTextContent(result as { content?: Array<{ type: string; text?: string }> });
       throw new Error(errorText || "Unknown MCP tool error");
     }
 
-    return extractTextContent(
-      result as { content?: Array<{ type: string; text?: string }> },
-    );
+    return renderToolContent(result as McpCallResultLike);
   }
 
   async dispose(): Promise<void> {

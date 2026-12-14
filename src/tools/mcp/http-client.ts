@@ -8,6 +8,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { renderToolContent, type McpCallResultLike } from "./tool-content.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpClient, McpTool, McpResource, McpPrompt } from "./mcp-client.js";
 import { McpOAuthProvider, LOGIN_TIMEOUT_MS } from "./oauth-provider.js";
@@ -202,12 +203,13 @@ export class HttpMcpClient implements McpClient {
       getToolCallOptions(),
     );
 
+    // An error is its message: saving an image the server attached to a failure helps no one.
     if (result.isError) {
       const errorText = extractTextContent(result as { content?: Array<{ type: string; text?: string }> });
       throw new Error(errorText || "Unknown MCP tool error");
     }
 
-    return extractTextContent(result as { content?: Array<{ type: string; text?: string }> });
+    return renderToolContent(result as McpCallResultLike);
   }
 
   async dispose(): Promise<void> {
