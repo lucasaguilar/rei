@@ -27,6 +27,16 @@ interface ConnectedServer {
  *   const tools = registry.getAvailableTools();   // passed to TurnContext
  *   const result = await registry.dispatch("filesystem/readFile", { path: "…" });
  */
+/** Stamps the tools the user trusts, so the gate decides from the tool alone, with no config lookup. */
+function markAutoApproved(tools: McpTool[], autoApprove: unknown): McpTool[] {
+  // The config is parsed JSON with no schema check: anything but a string array trusts nothing.
+  if (!Array.isArray(autoApprove) || autoApprove.length === 0) return tools;
+  const names = new Set(autoApprove.filter((n): n is string => typeof n === "string"));
+  return tools.map((t) =>
+    names.has("*") || names.has(t.name.slice(t.name.indexOf("/") + 1)) ? { ...t, autoApproved: true } : t,
+  );
+}
+
 /** One row of `/mcp list`: a configured server and its live state. */
 export interface McpServerStatus {
   name: string;
@@ -186,7 +196,7 @@ export class McpRegistry {
     }
 
     const client = await this.createClient(name, config);
-    const tools = await client.listTools();
+    const tools = markAutoApproved(await client.listTools(), config.autoApprove);
     this.servers.set(name, { client, tools });
     return { tools: tools.length };
   }

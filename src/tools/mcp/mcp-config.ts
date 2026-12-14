@@ -36,6 +36,9 @@ import * as path from "node:path";
 interface McpCommonConfig {
   /** Auto-connect at startup. Defaults to true when omitted. */
   enabled?: boolean;
+  /** Bare tool names (no "server/" prefix) that run without the confirm gate; "*" trusts the whole
+   *  server. Per server on purpose: trusting a browser must not also trust gmail/send. */
+  autoApprove?: string[];
 }
 
 /** Resolved transport for a server entry. `type` is OPTIONAL in the wild — Claude-Desktop-style
