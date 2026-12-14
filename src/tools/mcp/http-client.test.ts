@@ -195,6 +195,53 @@ describe("HttpMcpClient", () => {
       expect(result).toBe("Hello\nworld");
     });
 
+    // chrome-devtools' take_screenshot answers with one text line and the PNG. Only `text` parts were
+    // kept, so the model got "Took a screenshot…" and the picture was gone without a trace.
+    it("keeps an image part: saves it to disk and says where", async () => {
+      const png = Buffer.from("89504e470d0a1a0a", "hex");
+      mockState.callToolResult = {
+        content: [
+          { type: "text", text: "Took a screenshot." },
+          { type: "image", data: png.toString("base64"), mimeType: "image/png" },
+        ],
+        isError: false,
+      };
+
+      const client = await HttpMcpClient.create("svc", "http://localhost/mcp");
+      const result = await client.callTool("take_screenshot", {});
+
+      expect(result).toContain("Took a screenshot.");
+      const saved = /saved to (\S+\.png)/.exec(result)?.[1];
+      expect(saved).toBeDefined();
+      const fs = await import("node:fs");
+      expect(fs.readFileSync(saved!).equals(png)).toBe(true);
+    });
+
+    it("names what it cannot show instead of dropping it", async () => {
+      mockState.callToolResult = {
+        content: [
+          { type: "resource_link", uri: "file:///tmp/trace.json", name: "trace" },
+          { type: "resource", resource: { uri: "mem://notes", text: "embedded notes" } },
+          { type: "audio", data: "AAAA", mimeType: "audio/wav" },
+        ],
+        isError: false,
+      } as never;
+
+      const client = await HttpMcpClient.create("svc", "http://localhost/mcp");
+      const result = await client.callTool("mixed", {});
+
+      expect(result).toContain("file:///tmp/trace.json");
+      expect(result).toContain("embedded notes");
+      expect(result).toMatch(/audio\/wav/);
+    });
+
+    it("falls back to structuredContent when the server sends no text", async () => {
+      mockState.callToolResult = { content: [], structuredContent: { pages: 2 }, isError: false } as never;
+
+      const client = await HttpMcpClient.create("svc", "http://localhost/mcp");
+      expect(await client.callTool("count", {})).toContain('"pages": 2');
+    });
+
     it("returns empty string when content is empty", async () => {
       mockState.callToolResult = { content: [], isError: false };
 
