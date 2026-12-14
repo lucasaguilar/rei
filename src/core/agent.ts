@@ -5,10 +5,6 @@ import {
 } from "../providers/provider-factory.js";
 import { executeAgentTurnWithTools } from "../agent-mode/generator-tools.js";
 import {
-  mcpToolsToDefinitions,
-  AGENT_TOOLS,
-} from "../contracts/tool-definitions.js";
-import {
   buildSystemMessage,
   getAgentEditFormat,
 } from "../prompts/prompt-builder.js";
@@ -49,7 +45,7 @@ import { type SkillMode } from "../skills/skill-loader.js";
 import { resolveSessionModel } from "../chat/manual-model.js";
 import { loadRole } from "../skills/role-loader.js";
 import { resolvePersonaTurn, type PersonaTurn } from "../personas/persona-turn.js";
-import { surfaceToolNames } from "../agent-mode/tools-loop/tool-selection.js";
+import { estimateTurnToolsTokens, surfaceToolNames } from "../agent-mode/tools-loop/tool-selection.js";
 import {
   ensureRepoMapIndexed,
   initWatcher,
@@ -60,10 +56,7 @@ import {
   CREATED_FILES_MARKER,
 } from "../agent-mode/helpers/patch-helpers.js";
 import { code, paint, RESET } from "../cli/theme/palette.js";
-import {
-  calculateContextBudget,
-  estimateToolsTokens,
-} from "../context/context-budget.js";
+import { calculateContextBudget } from "../context/context-budget.js";
 import {
   getContextWindow,
   getMaxOutputTokens,
@@ -109,6 +102,8 @@ export class Agent {
   private currentTurnId = "";
   /** Hardware warnings collected during prepareSessionForTurn — emitted at stream start. */
   private pendingHardwareWarnings: string[] = [];
+  /** Tokens of the tools array this turn opens with; set by prepareSessionForTurn. */
+  private turnToolsTokens = 0;
   /** Token usage reported by the backend for the LAST completed turn (aggregated across its model
    *  calls). The CLI reads it after the stream ends to show REAL token counts instead of the
    *  chars/4 estimate. Reset at each turn start; undefined when the provider doesn't report usage. */
@@ -227,7 +222,7 @@ export class Agent {
     if (mapWarning) yield `\n${paint("warn", `⚠️  [REI] ${mapWarning}`)}\n`;
     // Enriches the turn and PUSHES it onto the session — the pushed message is what gets sent,
     // so there is no enriched copy to hand around separately any more.
-    await this.prepareSessionForTurn(session, userInput, options?.onStatus, persona);
+    await this.prepareSessionForTurn(session, userInput, options?.onStatus, persona, options?.allowedTools);
     await this.compactSessionIfNeeded(
       session,
       options?.onStatus,
@@ -569,11 +564,6 @@ export class Agent {
     return files;
   }
 
-  private get useToolCalling(): boolean {
-    const agentProvider = createProviderForMode("agent", this.provider);
-    return typeof agentProvider.completeChatWithTools === "function";
-  }
-
   /**
    * Whether the native function-calling path applies this turn. True whenever the active provider
    * (agent-scoped for agent mode, else the primary) supports tool calls — which is now REQUIRED,
@@ -589,19 +579,13 @@ export class Agent {
   }
 
   /**
-   * Estimates the tokens consumed by the function-calling `tools` array sent on every
-   * agent tools-path request (built-in AGENT_TOOLS + connected MCP tool schemas). This
-   * is NOT part of the message history, so the context gauge would otherwise under-report
-   * usage — large MCP servers can silently occupy a big share of the window. Returns 0
-   * when tools aren't sent (non-agent mode, or a provider without tool-calling).
+   * Tokens of the function-calling `tools` array the current turn opens with — priced in
+   * prepareSessionForTurn from the same selection the loop sends. It is NOT part of the message
+   * history, so the gauge and the compaction threshold would otherwise under-report usage. 0 when
+   * the mode sends no tools (a provider without tool-calling).
    */
   public estimateActiveToolsTokens(mode: string): number {
-    if (mode !== "agent" || !this.useToolCalling) return 0;
-    const toolDefs = [
-      ...AGENT_TOOLS,
-      ...mcpToolsToDefinitions(this.mcpRegistry.getAvailableTools()),
-    ];
-    return estimateToolsTokens(toolDefs);
+    return this.nativeToolsActive(mode as ChatSession["mode"]) ? this.turnToolsTokens : 0;
   }
 
   private async updateSystemContextWithRepoMap(
@@ -717,7 +701,21 @@ export class Agent {
     userInput: string,
     onStatus?: StreamTurnOptions["onStatus"],
     persona?: PersonaTurn,
+    allowedTools?: readonly string[],
   ): Promise<string> {
+    // Priced before the persona early-return: a persona turn sends tools too, and the gauge reads it.
+    this.turnToolsTokens = this.nativeToolsActive(session.mode)
+      ? estimateTurnToolsTokens({
+          mcpRegistry: this.mcpRegistry,
+          messagesForModel: session.messages,
+          userQuery: userInput,
+          workspacePath: this.workspacePath,
+          // The agent branch runs the selection with its default mode; ask/planning pass theirs.
+          mode: session.mode === "agent" ? "agent" : (session.mode as SkillMode),
+          allowedTools: persona ? persona.allowedTools : allowedTools,
+          skillNames: persona?.skillNames,
+        })
+      : 0;
     if (persona) {
       // A persona turn carries none of the coding context — no repo map, no RAG, no "Workspace:" /
       // "Repository summary" framing. On a public channel that framing names the server's layout.
@@ -768,18 +766,10 @@ export class Agent {
     const systemMessage = session.messages.find((m) => m.role === "system");
     const historyMessages = session.messages.filter((m) => m.role !== "system");
 
-    // The function-calling `tools` array (sent only on the agent tools path) is
-    // NOT part of the message history, so account for it here — large MCP servers
-    // (e.g. Google Workspace) add many tool schemas that would otherwise overflow
-    // the model's context invisibly.
-    let toolsTokens = 0;
-    if (session.mode === "agent" && this.useToolCalling) {
-      const toolDefs = [
-        ...AGENT_TOOLS,
-        ...mcpToolsToDefinitions(this.mcpRegistry.getAvailableTools()),
-      ];
-      toolsTokens = estimateToolsTokens(toolDefs);
-
+    // The function-calling `tools` array is NOT part of the message history, so account for it
+    // here — large MCP servers add schemas that would otherwise overflow the context invisibly.
+    const toolsTokens = this.turnToolsTokens;
+    if (toolsTokens > 0) {
       // Warn clearly if the tools array alone eats a large share of the window —
       // far more actionable than LM Studio's cryptic 400 context-overflow error.
       if (numCtx > 0 && toolsTokens > numCtx * 0.4) {
