@@ -25,7 +25,23 @@ describe("describeMcpRisk", () => {
   });
 
   it("flags a declared destructive tool", () => {
-    expect(describeMcpRisk(tool("drive/trash", { readOnlyHint: false }))).toMatch(/delete|overwrite/);
+    expect(
+      describeMcpRisk(tool("drive/trash", { readOnlyHint: false, destructiveHint: true })),
+    ).toMatch(/delete|overwrite/);
+  });
+
+  // chrome-devtools declares readOnlyHint:false on navigate/click/evaluate_script and never says
+  // whether they are destructive; claiming "delete or overwrite" for reading location.href was false.
+  it("does not claim deletion when the server leaves destructiveHint unsaid", () => {
+    const risk = describeMcpRisk(tool("chrome-devtools/evaluate_script", { readOnlyHint: false }));
+    expect(risk).toMatch(/change state/);
+    expect(risk).toMatch(/does not say/);
+    expect(risk).not.toMatch(/delete|overwrite/);
+  });
+
+  it("runs unasked a tool the user auto-approved in rei.config.json", () => {
+    const t = { ...tool("chrome-devtools/evaluate_script", { readOnlyHint: false }), autoApproved: true };
+    expect(describeMcpRisk(t)).toBeNull();
   });
 
   it("distinguishes an additive write from a destructive one", () => {
