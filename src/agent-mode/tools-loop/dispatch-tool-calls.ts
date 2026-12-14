@@ -26,6 +26,7 @@ import {
 } from "./edit-handlers.js";
 import { handleSearchTools, handleUseSkill } from "./meta-handlers.js";
 import { gateMcpCall } from "./mcp-call-gate.js";
+import { describeMcpImages } from "./mcp-image-describe.js";
 import { checkMcpCall } from "./mcp-invalid-retry.js";
 
 type McpTool = ReturnType<McpRegistry["getAvailableTools"]>[number];
@@ -363,7 +364,7 @@ export async function dispatchToolCalls(
               toolResult = refusal;
             } else {
               emitStatus(`🔧  [REI] Tool: ${qualifiedName}`);
-              toolResult = await mcpRegistry.dispatch(qualifiedName, args);
+              toolResult = await describeMcpImages(await mcpRegistry.dispatch(qualifiedName, args), emitStatus);
             }
           } else {
             toolResult = `ERROR: Unknown tool "${call.function.name}"`;
