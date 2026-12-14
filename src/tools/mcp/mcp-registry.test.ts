@@ -125,6 +125,29 @@ describe("McpRegistry", () => {
       expect(approved).toEqual(["all/close_page", "all/evaluate_script", "browser/evaluate_script"]);
     });
 
+    it("marks the tools listed in a server's preload, and only those", async () => {
+      vi.spyOn(StdioMcpClient, "create").mockImplementation(async (name: string) =>
+        makeFakeClient(name, [
+          { name: "navigate_page", description: "" },
+          { name: "close_page", description: "" },
+        ]) as any,
+      );
+      vi.spyOn(mcpConfig, "loadReiConfig").mockReturnValue({
+        mcpServers: {
+          browser: { command: "x", preload: ["navigate_page"], autoApprove: ["*"] },
+          none: { command: "x" },
+        },
+      });
+
+      const registry = McpRegistry.forWorkspace("/workspace");
+      await registry.connect();
+
+      const tools = registry.getAvailableTools();
+      expect(tools.filter((t) => t.preload).map((t) => t.name)).toEqual(["browser/navigate_page"]);
+      // Both marks live on the same tool: one does not erase the other.
+      expect(tools.find((t) => t.name === "browser/navigate_page")?.autoApproved).toBe(true);
+    });
+
     it("interpolates environment variables, args and headers with process.env values", async () => {
       const createSpy = vi.spyOn(StdioMcpClient, "create").mockResolvedValue({
         listTools: vi.fn().mockResolvedValue([]),

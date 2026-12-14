@@ -39,6 +39,9 @@ interface McpCommonConfig {
   /** Bare tool names (no "server/" prefix) that run without the confirm gate; "*" trusts the whole
    *  server. Per server on purpose: trusting a browser must not also trust gmail/send. */
   autoApprove?: string[];
+  /** Bare tool names (or "*") offered from the session's first turn when REI is in search mode
+   *  (schemas too big for the model's window). Ignored when every tool is sent anyway. */
+  preload?: string[];
 }
 
 /** Resolved transport for a server entry. `type` is OPTIONAL in the wild — Claude-Desktop-style

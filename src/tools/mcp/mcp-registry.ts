@@ -27,14 +27,23 @@ interface ConnectedServer {
  *   const tools = registry.getAvailableTools();   // passed to TurnContext
  *   const result = await registry.dispatch("filesystem/readFile", { path: "…" });
  */
-/** Stamps the tools the user trusts, so the gate decides from the tool alone, with no config lookup. */
-function markAutoApproved(tools: McpTool[], autoApprove: unknown): McpTool[] {
-  // The config is parsed JSON with no schema check: anything but a string array trusts nothing.
-  if (!Array.isArray(autoApprove) || autoApprove.length === 0) return tools;
-  const names = new Set(autoApprove.filter((n): n is string => typeof n === "string"));
-  return tools.map((t) =>
-    names.has("*") || names.has(t.name.slice(t.name.indexOf("/") + 1)) ? { ...t, autoApproved: true } : t,
-  );
+/** Which of `tools` a config list names: bare tool names, or "*" for all of them. */
+function listedIn(list: unknown): (tool: McpTool) => boolean {
+  // The config is parsed JSON with no schema check: anything but a string array names nothing.
+  if (!Array.isArray(list) || list.length === 0) return () => false;
+  const names = new Set(list.filter((n): n is string => typeof n === "string"));
+  return (t) => names.has("*") || names.has(t.name.slice(t.name.indexOf("/") + 1));
+}
+
+/** Stamps the user's per-server decisions on the tools, so consumers decide from the tool alone,
+ *  with no config lookup: `autoApprove` (the confirm gate) and `preload` (tool search). */
+function markConfigured(tools: McpTool[], config: McpConnectionConfig): McpTool[] {
+  const approved = listedIn(config.autoApprove);
+  const preloaded = listedIn(config.preload);
+  return tools.map((t) => {
+    const marks = { ...(approved(t) ? { autoApproved: true } : {}), ...(preloaded(t) ? { preload: true } : {}) };
+    return Object.keys(marks).length ? { ...t, ...marks } : t;
+  });
 }
 
 /** One row of `/mcp list`: a configured server and its live state. */
@@ -196,7 +205,7 @@ export class McpRegistry {
     }
 
     const client = await this.createClient(name, config);
-    const tools = markAutoApproved(await client.listTools(), config.autoApprove);
+    const tools = markConfigured(await client.listTools(), config);
     this.servers.set(name, { client, tools });
     return { tools: tools.length };
   }
