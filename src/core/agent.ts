@@ -102,6 +102,15 @@ export class Agent {
   private currentTurnId = "";
   /** Hardware warnings collected during prepareSessionForTurn — emitted at stream start. */
   private pendingHardwareWarnings: string[] = [];
+  /** Each session's MCP tool set in search mode (see setupToolSelection). Per session, not per Agent:
+   *  one Agent serves many conversations (the WhatsApp channel). In memory only — after a restart
+   *  the backend's cache is cold anyway, so re-seeding costs nothing extra. */
+  private readonly sessionMcpTools = new WeakMap<ChatSession, Set<string>>();
+  private mcpToolsOf(session: ChatSession): Set<string> {
+    let set = this.sessionMcpTools.get(session);
+    if (!set) this.sessionMcpTools.set(session, (set = new Set()));
+    return set;
+  }
   /** Tokens of the tools array this turn opens with; set by prepareSessionForTurn. */
   private turnToolsTokens = 0;
   /** Token usage reported by the backend for the LAST completed turn (aggregated across its model
@@ -297,6 +306,7 @@ export class Agent {
           elicit: options?.elicit,
           allowedTools: persona ? persona.allowedTools : options?.allowedTools,
           readRoot: persona ? persona.readRoot : options?.readRoot,
+          carriedMcp: this.mcpToolsOf(session),
         }).finally(() => {
           done = true;
           resolver?.();
@@ -513,6 +523,7 @@ export class Agent {
         elicit: options?.elicit,
         allowedTools: persona ? persona.allowedTools : options?.allowedTools,
         readRoot: persona ? persona.readRoot : options?.readRoot,
+        carriedMcp: this.mcpToolsOf(session),
       }).finally(() => {
         done = true;
         resolver?.();
@@ -714,6 +725,8 @@ export class Agent {
           mode: session.mode === "agent" ? "agent" : (session.mode as SkillMode),
           allowedTools: persona ? persona.allowedTools : allowedTools,
           skillNames: persona?.skillNames,
+          // A copy: pricing the turn must not seed the session's set — the turn itself does that.
+          carriedMcp: new Set(this.mcpToolsOf(session)),
         })
       : 0;
     if (persona) {
