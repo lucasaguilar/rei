@@ -24,6 +24,7 @@ import {
   skillsForMode,
   type Skill,
 } from "../../skills/skill-loader.js";
+import { estimateToolsTokens } from "../../context/context-budget.js";
 
 /** First user message text, scanned from the back. Used to seed tool-search. */
 function lastUserText(messages: ChatMessage[]): string {
@@ -151,4 +152,20 @@ export function setupToolSelection(params: {
   };
 
   return { buildTools, activeMcp, allMcpTools, useToolSearch, skills };
+}
+
+// Selection logs "tool-search mode" for the turn itself; pricing the same selection must not log twice.
+const silentLogger = new Proxy({}, { get: () => () => {} }) as AgentLogger;
+
+/**
+ * Tokens of the `tools` array a turn OPENS with: the same selection setupToolSelection makes, priced
+ * as sent. The context budget used to price every MCP tool the registry lists, in agent mode only —
+ * so with tool-search on it charged ~4x what was sent and trimmed useful context, while ask/planning
+ * sent the same MCP tools and were charged nothing. Tools that search_tools adds mid-turn are not
+ * known yet here; they are a few, and the overflow retry covers the rest.
+ */
+export function estimateTurnToolsTokens(
+  params: Omit<Parameters<typeof setupToolSelection>[0], "logger">,
+): number {
+  return estimateToolsTokens(setupToolSelection({ ...params, logger: silentLogger }).buildTools());
 }
