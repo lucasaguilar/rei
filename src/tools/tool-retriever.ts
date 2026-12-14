@@ -13,9 +13,15 @@
  */
 import type { McpTool } from "./mcp/mcp-client.js";
 import type { ToolDefinition } from "../providers/model-provider.js";
+import { mcpToolsToDefinitions } from "../contracts/tool-definitions.js";
+import { estimateToolsTokens } from "../context/context-budget.js";
 
-/** Below this many MCP tools, the array is small enough — expose them all directly. */
+/** Only when the model's window is unknown: above this many MCP tools, search instead of sending all. */
 export const MAX_UNFILTERED = 25;
+/** Share of the model's window (percent) the MCP tool schemas may take before search mode. */
+const DEFAULT_MAX_WINDOW_PCT = 10;
+/** Names listed per server in the search_tools catalog; a 90-tool server still costs a few hundred tokens. */
+const MAX_CATALOG_NAMES = 60;
 /** Best-effort tools pre-loaded into the array before the model searches. */
 export const PRELOAD_K = 8;
 /** Tools returned per `search_tools` call. */
@@ -61,6 +67,7 @@ function tokenize(text: string): string[] {
 export function searchMcpTools(query: string, tools: McpTool[], limit: number): McpTool[] {
   if (tools.length === 0) return [];
   const qTokens = new Set(tokenize(query));
+  const queryText = query.toLowerCase();
   const services = intentServices(query);
 
   const scored = tools
@@ -71,7 +78,10 @@ export function searchMcpTools(query: string, tools: McpTool[], limit: number): 
       for (const tok of tTokens) if (qTokens.has(tok)) overlap++;
       // Intent boost dominates token overlap so the right service surfaces first.
       const intentBoost = services.some((s) => hay.includes(s)) ? 10 : 0;
-      return { tool: t, score: intentBoost + overlap };
+      // The catalog in search_tools shows bare names, so the model searches by them: an exact name
+      // must win over tools that merely share a word with it (navigate_page vs every *_page).
+      const nameHit = queryText.includes(t.name.slice(t.name.indexOf("/") + 1).toLowerCase()) ? 100 : 0;
+      return { tool: t, score: nameHit + intentBoost + overlap };
     })
     .sort((a, b) => b.score - a.score);
 
@@ -89,29 +99,64 @@ export function searchMcpTools(query: string, tools: McpTool[], limit: number): 
 }
 
 /**
- * The `search_tools` meta-tool definition exposed to the model when there are too
- * many MCP tools to send all upfront. Mirrors how capable agents do on-demand tool
- * discovery (e.g. Claude Code's ToolSearch).
+ * Whether the turn gets the search_tools path instead of every MCP schema. Decided by the schemas'
+ * share of the model's window, not by a count: 25 tools can be 5k tokens or 30k, and a 200k cloud
+ * model can take what a 32k local one cannot. The count stays only for an unknown window (0).
  */
-export const SEARCH_TOOLS_DEF: ToolDefinition = {
-  type: "function",
-  function: {
-    name: "search_tools",
-    description:
-      "Search for additional MCP tools to use (e.g. for email, calendar, files, music). " +
-      "Many tools are not loaded upfront to save context. Call this with keywords describing " +
-      "what you want to do (e.g. \"gmail read emails\", \"create calendar event\") to load the " +
-      "matching tools — they become callable right after. Always search BEFORE concluding a tool " +
-      "is unavailable.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description: "Keywords describing the capability you need (English works best, e.g. 'gmail search messages').",
+export function shouldSearchTools(tools: McpTool[], contextWindow: number): boolean {
+  if (tools.length === 0 || process.env.REI_TOOL_RAG === "false") return false;
+  if (contextWindow <= 0) return tools.length > MAX_UNFILTERED;
+  const pct = Number(process.env.REI_MCP_TOOLS_MAX_PCT);
+  const share = Number.isFinite(pct) && pct > 0 ? pct : DEFAULT_MAX_WINDOW_PCT;
+  return estimateToolsTokens(mcpToolsToDefinitions(tools)) > (contextWindow * share) / 100;
+}
+
+/** One line per connected server with its tool names — what exists, at a fraction of the schemas. */
+function serverCatalog(tools: McpTool[]): string {
+  const byServer = new Map<string, string[]>();
+  for (const t of tools) {
+    const names = byServer.get(serverOf(t.name)) ?? [];
+    names.push(t.name.slice(t.name.indexOf("/") + 1));
+    byServer.set(serverOf(t.name), names);
+  }
+  return [...byServer]
+    .map(([server, names]) => {
+      const shown = names.slice(0, MAX_CATALOG_NAMES).join(", ");
+      const more = names.length > MAX_CATALOG_NAMES ? `, …and ${names.length - MAX_CATALOG_NAMES} more` : "";
+      return `- ${server} (${names.length} tools): ${shown}${more}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The `search_tools` meta-tool, offered when the MCP schemas are too big to send upfront. It carries
+ * the catalog of connected servers: without it the model only knew the generic examples below, so a
+ * browser server the preload missed was invisible — nothing told the model there was one to search.
+ */
+export function buildSearchToolsDef(tools: McpTool[]): ToolDefinition {
+  return {
+    type: "function",
+    function: {
+      name: "search_tools",
+      description:
+        "Search for additional MCP tools to use (e.g. for email, calendar, files, music). " +
+        "Many tools are not loaded upfront to save context. Call this with keywords describing " +
+        "what you want to do (e.g. \"gmail read emails\", \"create calendar event\") or with a tool " +
+        "name from the list below to load the matching tools — they become callable right after. " +
+        "Always search BEFORE concluding a tool is unavailable.\n" +
+        "Connected MCP servers and all their tools (any not already in your tool list must be " +
+        "loaded with search_tools before calling it):\n" +
+        serverCatalog(tools),
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Keywords describing the capability you need (English works best, e.g. 'gmail search messages').",
+          },
         },
+        required: ["query"],
       },
-      required: ["query"],
     },
-  },
-};
+  };
+}

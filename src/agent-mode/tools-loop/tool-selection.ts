@@ -14,10 +14,11 @@ import type { SkillMode } from "../../skills/skill-loader.js";
 import { subAgentsEnabled } from "../../config/model-runtime.js";
 import {
   searchMcpTools,
-  SEARCH_TOOLS_DEF,
-  MAX_UNFILTERED,
+  buildSearchToolsDef,
+  shouldSearchTools,
   PRELOAD_K,
 } from "../../tools/tool-retriever.js";
+import { getContextWindow } from "../../config/model-runtime.js";
 import {
   loadSkills,
   buildUseSkillTool,
@@ -102,8 +103,8 @@ export function setupToolSelection(params: {
     ? registryTools.filter((t) => allowed.includes(`mcp:${t.name}`))
     : registryTools;
   const query = userQuery ?? lastUserText(messagesForModel);
-  const useToolSearch =
-    allMcpTools.length > MAX_UNFILTERED && process.env.REI_TOOL_RAG !== "false";
+  const useToolSearch = shouldSearchTools(allMcpTools, getContextWindow());
+  const searchToolsDef = useToolSearch ? buildSearchToolsDef(allMcpTools) : undefined;
 
   // Names of MCP tools currently exposed to the model (grows as it searches).
   const activeMcp = new Set<string>(
@@ -141,12 +142,12 @@ export function setupToolSelection(params: {
     const tools = [...baseTools, WEB_SEARCH_TOOL, WEATHER_TOOL, ASK_USER_TOOL, ...mcp];
     // `delegate` only at the orchestrator level (allowSubAgents=depth 0) AND when opt-in enabled.
     if (allowSubAgents && subAgentsEnabled()) tools.push(DELEGATE_TOOL);
-    if (useToolSearch) tools.push(SEARCH_TOOLS_DEF);
+    if (searchToolsDef) tools.push(searchToolsDef);
     if (useSkillTool) tools.push(useSkillTool);
     // search_tools rides along when search mode is on: allMcpTools is already narrowed above.
     return allowed
       ? tools.filter(
-          (t) => allowed.includes(t.function.name) || (useToolSearch && t === SEARCH_TOOLS_DEF),
+          (t) => allowed.includes(t.function.name) || t === searchToolsDef,
         )
       : tools;
   };

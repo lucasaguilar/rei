@@ -47,7 +47,10 @@ describe("allowedTools × MCP tool search", () => {
   beforeEach(() => {
     ws = fs.mkdtempSync(path.join(os.tmpdir(), "rei-mcp-allowed-"));
   });
-  afterEach(() => fs.rmSync(ws, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(ws, { recursive: true, force: true });
+  });
 
   it("allowed MCP tools under the search threshold are all offered, without search_tools", async () => {
     const { provider, offered } = recorder([]);
@@ -67,6 +70,9 @@ describe("allowedTools × MCP tool search", () => {
   });
 
   it("past the threshold, search_tools is offered — and only ever finds allowed tools", async () => {
+    // The threshold is the tools' share of the model's window: pin a window the 30 allowed tools
+    // overflow, whatever window the environment would otherwise resolve.
+    vi.stubEnv("REI_CONTEXT_WINDOW", "2000");
     const { provider, offered, toolResults } = recorder([
       {
         content: "",
