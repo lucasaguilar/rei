@@ -108,6 +108,8 @@ export async function executeAgentTurnWithTools(params: {
   readRoot?: string;
   /** The only skills use_skill may load (a persona's), whatever their modes. */
   skillNames?: readonly string[];
+  /** The session's MCP tool set in search mode — see setupToolSelection. Mutated by reference. */
+  carriedMcp?: Set<string>;
 }): Promise<ExecutionResult> {
   const {
     provider,
@@ -147,6 +149,7 @@ export async function executeAgentTurnWithTools(params: {
     allowSubAgents: depth === 0,
     allowedTools: params.allowedTools,
     skillNames: params.skillNames,
+    carriedMcp: params.carriedMcp,
   });
 
   let currentMessages: ChatMessage[] = withNativeToolsDirective(

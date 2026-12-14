@@ -82,6 +82,9 @@ export function setupToolSelection(params: {
   allowedTools?: readonly string[];
   /** When set, the ONLY skills in the use_skill catalog, whatever their own `modes:` say. */
   skillNames?: readonly string[];
+  /** The session's MCP tool set in search mode: seeded on its first turn, grown by search_tools,
+   *  and kept as-is after that (see the comment where it is used). Mutated by reference. */
+  carriedMcp?: Set<string>;
 }): ToolSelection {
   const {
     mcpRegistry,
@@ -107,11 +110,19 @@ export function setupToolSelection(params: {
   const searchToolsDef = useToolSearch ? buildSearchToolsDef(allMcpTools) : undefined;
 
   // Names of MCP tools currently exposed to the model (grows as it searches).
-  const activeMcp = new Set<string>(
-    useToolSearch
-      ? searchMcpTools(query, allMcpTools, PRELOAD_K).map((t) => t.name)
-      : allMcpTools.map((t) => t.name),
-  );
+  //
+  // In search mode the set belongs to the SESSION: re-picking it from each message changed the tools
+  // array every turn, and chat templates render tools at the top of the prompt — so a local backend
+  // re-read the whole conversation (0.73s vs 61s, see prompt-prefix-stability.test.ts), and the model
+  // had to search again for what it had loaded a message earlier. Seeded once, then only grown.
+  const seed = () => [
+    ...allMcpTools.filter((t) => t.preload).map((t) => t.name),
+    ...searchMcpTools(query, allMcpTools, PRELOAD_K).map((t) => t.name),
+  ];
+  const carried = useToolSearch ? params.carriedMcp : undefined;
+  if (carried && carried.size === 0) seed().forEach((n) => carried.add(n));
+  const activeMcp =
+    carried ?? new Set<string>(useToolSearch ? seed() : allMcpTools.map((t) => t.name));
   if (useToolSearch) {
     logger.logInfo("[tools] tool-search mode", {
       total: allMcpTools.length,
