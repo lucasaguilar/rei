@@ -22,6 +22,9 @@ export interface McpTool {
   /** Set by the registry from the server's `autoApprove` in rei.config.json: the USER's decision
    *  that this tool runs unasked, which outranks anything the server declares. */
   readonly autoApproved?: boolean;
+  /** Set by the registry from the server's `preload`: offered from the session's first turn even in
+   *  search mode, so a tool the user always needs never costs a search_tools round trip. */
+  readonly preload?: boolean;
 }
 
 /**
