@@ -282,7 +282,7 @@ entry is heavy (embeds every file + pulls `sharp`) and it's unused in on-demand 
 modes; set `=1` only for proactive agent that wants semantic file selection. Legacy
 `REI_SKIP_RAG` still forces it OFF and takes precedence). The flat repo map is generated
 regardless; a manual `/index` still builds it on demand. ·
-`REI_EMBEDDER_PROVIDER/_MODEL/_BASE_URL/_API_KEY` · `REI_TOOL_RAG` · `REI_DOC_VERIFY` ·
+`REI_EMBEDDER_PROVIDER/_MODEL/_BASE_URL/_API_KEY` · `REI_TOOL_RAG` (`false` = always send every MCP tool, never `search_tools`) · `REI_MCP_TOOLS_MAX_PCT` (share of the model's context window, in percent, the MCP tool schemas may take before REI switches to `search_tools`; default `10`. With an unknown window it falls back to more than 25 tools) · `REI_DOC_VERIFY` ·
 `REI_WORKSPACE_PATH` · `ALLOWED_WORKSPACES` · `REI_SERVER_PORT` ·
 `REI_SERVER_HOST` (interface the HTTP server binds; default `127.0.0.1` — loopback, because the
 server executes commands and writes files in the workspace. Any other value requires
