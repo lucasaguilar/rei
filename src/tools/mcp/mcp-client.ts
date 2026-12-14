@@ -19,6 +19,9 @@ export interface McpTool {
   /** The server's own declaration of what the tool does to the world. Kept because it is the only
    *  signal, short of guessing from the name, for whether a call needs the user's confirm. */
   readonly annotations?: McpToolAnnotations;
+  /** Set by the registry from the server's `autoApprove` in rei.config.json: the USER's decision
+   *  that this tool runs unasked, which outranks anything the server declares. */
+  readonly autoApproved?: boolean;
 }
 
 /**

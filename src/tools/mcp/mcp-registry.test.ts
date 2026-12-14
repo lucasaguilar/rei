@@ -99,6 +99,32 @@ describe("McpRegistry", () => {
       expect(registry.getAvailableTools()).toEqual([]);
     });
 
+    it("marks the tools listed in a server's autoApprove, and only those", async () => {
+      vi.spyOn(StdioMcpClient, "create").mockImplementation(async (name: string) =>
+        makeFakeClient(name, [
+          { name: "evaluate_script", description: "" },
+          { name: "close_page", description: "" },
+        ]) as any,
+      );
+      vi.spyOn(mcpConfig, "loadReiConfig").mockReturnValue({
+        mcpServers: {
+          browser: { command: "x", autoApprove: ["evaluate_script"] },
+          all: { command: "x", autoApprove: ["*"] },
+          none: { command: "x" },
+        },
+      });
+
+      const registry = McpRegistry.forWorkspace("/workspace");
+      await registry.connect();
+
+      const approved = registry
+        .getAvailableTools()
+        .filter((t) => t.autoApproved)
+        .map((t) => t.name)
+        .sort();
+      expect(approved).toEqual(["all/close_page", "all/evaluate_script", "browser/evaluate_script"]);
+    });
+
     it("interpolates environment variables, args and headers with process.env values", async () => {
       const createSpy = vi.spyOn(StdioMcpClient, "create").mockResolvedValue({
         listTools: vi.fn().mockResolvedValue([]),
