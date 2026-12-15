@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -174,31 +174,23 @@ describe("extractImagePaths", () => {
 });
 
 describe("getVisionConfig", () => {
-  const saved = {
-    REI_VISION_MODEL: process.env.REI_VISION_MODEL,
-    LLM_STUDIO_MODEL: process.env.LLM_STUDIO_MODEL,
-    REI_VISION_BASE_URL: process.env.REI_VISION_BASE_URL,
-    LLM_STUDIO_BASE_URL: process.env.LLM_STUDIO_BASE_URL,
-  };
-
-  afterAll(() => {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+  // REI hands its own environment to the commands it runs, so a suite launched from inside REI
+  // inherits the provider in .rei/.env. Blank all of it: these tests assert the defaults.
+  beforeEach(() => {
+    for (const key of Object.keys(process.env)) {
+      if (/_MODEL(_|$)|_BASE_URL$|_API_KEY$|MODEL_PROVIDER$/.test(key)) vi.stubEnv(key, "");
     }
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("returns null when no model is configured", () => {
-    delete process.env.REI_VISION_MODEL;
-    delete process.env.LLM_STUDIO_MODEL;
     expect(getVisionConfig()).toBeNull();
   });
 
   it("uses REI_VISION_MODEL and defaults the base URL to local LM Studio", () => {
-    delete process.env.LLM_STUDIO_MODEL;
-    delete process.env.REI_VISION_BASE_URL;
-    delete process.env.LLM_STUDIO_BASE_URL;
-    process.env.REI_VISION_MODEL = "qwen/qwen3.6-35b-a3b";
+    vi.stubEnv("REI_VISION_MODEL", "qwen/qwen3.6-35b-a3b");
     const cfg = getVisionConfig();
     expect(cfg).not.toBeNull();
     expect(cfg!.model).toBe("qwen/qwen3.6-35b-a3b");
@@ -206,8 +198,8 @@ describe("getVisionConfig", () => {
   });
 
   it("strips trailing slashes from the base URL", () => {
-    process.env.REI_VISION_MODEL = "m";
-    process.env.REI_VISION_BASE_URL = "http://localhost:1234/v1/";
+    vi.stubEnv("REI_VISION_MODEL", "m");
+    vi.stubEnv("REI_VISION_BASE_URL", "http://localhost:1234/v1/");
     expect(getVisionConfig()!.baseUrl).toBe("http://localhost:1234/v1");
   });
 });
