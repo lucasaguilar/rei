@@ -192,7 +192,7 @@ Two jobs are not conversation turns, and each can run on its own model — even 
 | Job | Model | Server |
 |---|---|---|
 | Summarising the session as it nears the context window | `<PROVIDER>_MODEL_COMPACTOR`, else `COMPACTOR_MODEL`; unset = the model already loaded | the session's, or the one `COMPACTOR_PROVIDER` names |
-| Reading an image (the vision sidecar) | `<PROVIDER>_MODEL_VISION`, else `REI_VISION_MODEL` | the session's, or `REI_VISION_BASE_URL` + `REI_VISION_API_KEY` |
+| Reading an image (the vision sidecar) | `<PROVIDER>_MODEL_VISION`, else `REI_VISION_MODEL`; unset = the active model, if its backend reports it reads images | the session's, or `REI_VISION_BASE_URL` + `REI_VISION_API_KEY` |
 
 For example, the session on a big model behind an OpenAI-compatible server, and the summaries
 written by a small model in LM Studio:
