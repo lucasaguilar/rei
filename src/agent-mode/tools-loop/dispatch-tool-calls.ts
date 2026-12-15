@@ -48,6 +48,8 @@ export interface DispatchContext {
   /** Asks the user a question mid-turn (ask_user tool). Frontend-provided; defaults to the
    *  non-interactive safe default when absent (headless/server). See docs/intent-router-spec.md. */
   elicit?: ElicitFn;
+  /** MCP tools the user allowed "always" this session — see gateMcpCall. Mutated by reference. */
+  mcpAlwaysAllowed?: Set<string>;
   provider: ModelProvider;
   mcpRegistry?: McpRegistry;
   // read_files (virtual-file state)
@@ -351,7 +353,7 @@ export async function dispatchToolCalls(
             );
             const refusal =
               invalid?.message ??
-              (await gateMcpCall(qualifiedName, args, { allMcpTools, elicit, logger, emitStatus }));
+              (await gateMcpCall(qualifiedName, args, { allMcpTools, elicit, logger, emitStatus, alwaysAllowed: ctx.mcpAlwaysAllowed }));
             if (invalid) {
               logger.logInfo(`[tools] mcp args rejected: ${qualifiedName}`, {
                 error: invalid.message,

@@ -110,6 +110,8 @@ export async function executeAgentTurnWithTools(params: {
   skillNames?: readonly string[];
   /** The session's MCP tool set in search mode — see setupToolSelection. Mutated by reference. */
   carriedMcp?: Set<string>;
+  /** MCP tools the user allowed "always" in this session — see gateMcpCall. Mutated by reference. */
+  mcpAlwaysAllowed?: Set<string>;
 }): Promise<ExecutionResult> {
   const {
     provider,
@@ -394,6 +396,7 @@ export async function executeAgentTurnWithTools(params: {
           logger,
           emitStatus,
           elicit,
+          mcpAlwaysAllowed: params.mcpAlwaysAllowed,
           provider,
           mcpRegistry,
           toRel,
