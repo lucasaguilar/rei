@@ -30,7 +30,8 @@ function renderQuestion(req: Elicitation): string {
     return `${q}\n${opts}\n${paint("muted", "(pick a number, or just write your own answer — empty = skip)")}`;
   }
   if (req.kind === "confirm") {
-    return `${q}\n${paint("muted", `(y / n — empty = ${req.default})`)}`;
+    const always = req.allowAlways ? " / a = always this session" : "";
+    return `${q}\n${paint("muted", `(y / n${always} — empty = ${req.default})`)}`;
   }
   return `${q}\n${paint("muted", "(type your answer, or empty = skip, then Enter)")}`;
 }
@@ -41,6 +42,7 @@ export function normalizeAnswer(req: Elicitation, line: string): string {
   const answer = line.trim();
   if (req.kind === "confirm") {
     // Bilingual yes/no. Empty or unrecognized → the safe default (the gate handler checks === "yes").
+    if (req.allowAlways && /^(a|always|siempre)$/i.test(answer)) return "always";
     if (/^(y|yes|ye|yeah|s|si|sí|ok|okay|dale|sip|1)$/i.test(answer)) return "yes";
     if (/^(n|no|nope|nel|0)$/i.test(answer)) return "no";
     return req.default;

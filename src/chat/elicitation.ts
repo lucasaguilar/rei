@@ -20,6 +20,10 @@ export interface Elicitation {
   /** "confirm" = yes/no; "select" = pick one of `options`; "text" = free-form answer. */
   kind: "confirm" | "select" | "text";
   message: string;
+  /** A "confirm" may also be answered "always": yes now, and the asker remembers it for the session.
+   *  Only set by an asker that HAS a session to remember it in; frontends that cannot offer the
+   *  third answer simply never return it. */
+  allowAlways?: boolean;
   /** Choices for a "select". Ignored for "confirm". */
   options?: ElicitOption[];
   /** Resolved value when there is no interactive frontend (server without a client, one-shot,
@@ -58,6 +62,19 @@ export const nonInteractiveElicit: ElicitFn = async (e) => ({
  */
 export function createClackElicit(): ElicitFn {
   return async (e) => {
+    if (e.kind === "confirm" && e.allowAlways) {
+      const answer = await select({
+        message: e.message,
+        options: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+          { value: "always", label: "Always (this session)" },
+        ],
+      });
+      if (isCancel(answer)) return { id: e.id, value: e.default };
+      return { id: e.id, value: String(answer) };
+    }
+
     if (e.kind === "confirm") {
       const answer = await confirm({ message: e.message });
       if (isCancel(answer)) return { id: e.id, value: e.default };
