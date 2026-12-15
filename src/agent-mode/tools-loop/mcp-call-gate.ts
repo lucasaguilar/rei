@@ -82,9 +82,15 @@ export async function gateMcpCall(
     elicit?: ElicitFn;
     logger: AgentLogger;
     emitStatus: (msg: string) => void;
+    /** Tools the user answered "always" for in this session. Absent: no session to remember in. */
+    alwaysAllowed?: Set<string>;
   },
 ): Promise<string | null> {
   if (!confirmMcpEnabled()) return null;
+  // chrome-devtools marks most tools non-read-only, so a browser session asked at every step. The
+  // answer "always" is remembered per TOOL, not per server: trusting navigate_page says nothing
+  // about upload_file. Persistent trust is the server's autoApprove in rei.config.json.
+  if (ctx.alwaysAllowed?.has(qualifiedName)) return null;
   const risk = describeMcpRisk(ctx.allMcpTools.find((t) => t.name === qualifiedName), qualifiedName);
   if (!risk) return null;
 
@@ -93,10 +99,12 @@ export async function gateMcpCall(
   const { value } = await (ctx.elicit ?? nonInteractiveElicit)({
     id: newElicitationId(),
     kind: "confirm",
+    allowAlways: !!ctx.alwaysAllowed,
     message: `🔌  The MCP tool ${qualifiedName} may ${risk}, with:\n    ${argsPreview(args)}\nRun it?`,
     default: "no",
   });
-  if (value === "yes") return null;
+  if (value === "always") ctx.alwaysAllowed?.add(qualifiedName);
+  if (value === "yes" || value === "always") return null;
 
   ctx.logger.logInfo(`[tools] mcp call not run: ${qualifiedName}`, { interactive, risk });
   ctx.emitStatus(

@@ -141,6 +141,39 @@ describe("MCP call gate in dispatchToolCalls", () => {
     expect(toolResultsMap.get("c1")).toMatch(/DECLINED/);
   });
 
+  // chrome-devtools marks most of its tools non-read-only: a browser session asked at every step.
+  // "always" trusts THAT tool for the rest of the session — the set lives with the session.
+  it("stops asking for a tool the user allowed always, for the rest of the session", async () => {
+    const elicit = answering("always");
+    const always = new Set<string>();
+    await dispatchToolCalls([call("mcp:gmail/send_message", { to: "a" }, "c1")], { ...ctx, elicit, mcpAlwaysAllowed: always });
+    await dispatchToolCalls([call("mcp:gmail/send_message", { to: "b" }, "c2")], { ...ctx, elicit, mcpAlwaysAllowed: always });
+    expect(elicit).toHaveBeenCalledOnce();
+    expect(elicit.mock.calls[0][0].allowAlways).toBe(true);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("still asks for a different tool after one was allowed always", async () => {
+    const ARCHIVE = { ...tool("gmail/archive_message", { readOnlyHint: false }), inputSchema: { type: "object" } };
+    const elicit = answering("always");
+    const always = new Set<string>();
+    const withArchive = { ...ctx, allMcpTools: [...ctx.allMcpTools, ARCHIVE], elicit, mcpAlwaysAllowed: always };
+    await dispatchToolCalls([call("mcp:gmail/send_message", { to: "a" }, "c1")], withArchive);
+    await dispatchToolCalls([call("mcp:gmail/archive_message", {}, "c2")], withArchive);
+    expect(elicit).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not offer 'always' when there is no session to remember it", async () => {
+    const elicit = answering("yes");
+    await dispatchToolCalls([call("mcp:gmail/send_message", { to: "a" }, "c1")], { ...ctx, elicit });
+    expect(elicit.mock.calls[0][0].allowAlways).toBeFalsy();
+  });
+
+  it("treats 'always' as 'yes' for this call even without a session set", async () => {
+    await dispatchToolCalls([call("mcp:gmail/send_message", { to: "a" }, "c1")], { ...ctx, elicit: answering("always") });
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
   it("sends it when the user confirms", async () => {
     await dispatchToolCalls([call("mcp:gmail/send_message", { to: "x" }, "c1")], {
       ...ctx,

@@ -111,6 +111,15 @@ export class Agent {
     if (!set) this.sessionMcpTools.set(session, (set = new Set()));
     return set;
   }
+  /** Each session's MCP tools the user answered "always" for (see gateMcpCall). Per session for the
+   *  same reason as sessionMcpTools; in memory only, so a restart asks again — persistent trust is
+   *  the server's `autoApprove` in rei.config.json. */
+  private readonly sessionMcpAllowed = new WeakMap<ChatSession, Set<string>>();
+  private mcpAllowedOf(session: ChatSession): Set<string> {
+    let set = this.sessionMcpAllowed.get(session);
+    if (!set) this.sessionMcpAllowed.set(session, (set = new Set()));
+    return set;
+  }
   /** Tokens of the tools array this turn opens with; set by prepareSessionForTurn. */
   private turnToolsTokens = 0;
   /** Token usage reported by the backend for the LAST completed turn (aggregated across its model
@@ -307,6 +316,7 @@ export class Agent {
           allowedTools: persona ? persona.allowedTools : options?.allowedTools,
           readRoot: persona ? persona.readRoot : options?.readRoot,
           carriedMcp: this.mcpToolsOf(session),
+          mcpAlwaysAllowed: this.mcpAllowedOf(session),
         }).finally(() => {
           done = true;
           resolver?.();
@@ -524,6 +534,7 @@ export class Agent {
         allowedTools: persona ? persona.allowedTools : options?.allowedTools,
         readRoot: persona ? persona.readRoot : options?.readRoot,
         carriedMcp: this.mcpToolsOf(session),
+        mcpAlwaysAllowed: this.mcpAllowedOf(session),
       }).finally(() => {
         done = true;
         resolver?.();
