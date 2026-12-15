@@ -80,3 +80,32 @@ describe("CliElicitation flow", () => {
     expect(cli.deliver("hello")).toBe(false);
   });
 });
+
+describe("confirm with an 'always' choice", () => {
+  const req = (allowAlways?: boolean): Elicitation => ({
+    id: "e1",
+    kind: "confirm",
+    message: "Run it?",
+    default: "no",
+    ...(allowAlways ? { allowAlways } : {}),
+  });
+
+  it("maps a / always / siempre to 'always' when the question offers it", () => {
+    for (const a of ["a", "always", "siempre", "A"]) expect(normalizeAnswer(req(true), a)).toBe("always");
+    expect(normalizeAnswer(req(true), "y")).toBe("yes");
+    expect(normalizeAnswer(req(true), "")).toBe("no");
+  });
+
+  it("never yields 'always' when the question does not offer it", () => {
+    expect(normalizeAnswer(req(), "a")).toBe("no");
+    expect(normalizeAnswer(req(), "siempre")).toBe("no");
+  });
+
+  it("shows the choice in the prompt", async () => {
+    const lines: string[] = [];
+    const cli = new CliElicitation({ pushTranscript: (l) => lines.push(l), setBusy: () => {}, stopSpinner: () => {}, draw: () => {} });
+    void cli.elicit(req(true));
+    expect(lines.join("\n")).toMatch(/a = always/);
+    cli.deliver("n");
+  });
+});
