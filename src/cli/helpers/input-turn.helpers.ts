@@ -97,6 +97,7 @@ export async function handleInputTurn(
         actions.pushTranscript(paint("dim", message));
         actions.draw();
       },
+      session.mode,
     );
     if (vision) {
       promptForModel = vision.augmentedPrompt;
@@ -105,9 +106,12 @@ export async function handleInputTurn(
         parts.push(`${vision.images.length} image(s)`);
       if (vision.documents.length > 0)
         parts.push(`${vision.documents.length} PDF(s)`);
-      actions.pushTranscript(
-        paint("dim", `🖼️  ${parts.join(" + ")} analyzed; extracted text added to context.`),
-      );
+      // Empty when every image was skipped: the sidecar's own warning already said so.
+      if (parts.length > 0) {
+        actions.pushTranscript(
+          paint("dim", `🖼️  ${parts.join(" + ")} analyzed; extracted text added to context.`),
+        );
+      }
       // Auto-activate the freshly-saved OCR doc as the /ask-document target (last one wins), so the
       // user can ask grounded questions without re-typing the path. Store it workspace-relative.
       const savedDoc = [...vision.documents].reverse().find((d) => d.savedPath);
