@@ -6,6 +6,8 @@ import {
   resolveEndpointForActiveProvider,
   resolveModelForRole,
 } from "../providers/provider-factory.js";
+import type { SessionMode } from "../chat/types.js";
+import { probeActiveModelVision } from "./vision-fallback.js";
 import { extractPdfText, stripPageMarkers } from "../ocr/pdf-text.js";
 import {
   checkpointPath,
@@ -229,6 +231,26 @@ export function getVisionConfig(): VisionConfig | null {
     "lm-studio";
 
   return { baseUrl, apiKey, model };
+}
+
+/**
+ * The vision config to use for a turn: the configured vision model, else the session's own model
+ * when its backend reports that it accepts images. Null when neither can see.
+ */
+export async function resolveVisionConfig(
+  mode: SessionMode = "agent",
+): Promise<VisionConfig | null> {
+  const configured = getVisionConfig();
+  if (resolveModelForRole("vision") || process.env.REI_VISION_MODEL?.trim()) return configured;
+
+  const active = await probeActiveModelVision(mode);
+  if (active?.seesImages) {
+    return { baseUrl: active.baseUrl, apiKey: active.apiKey, model: active.model };
+  }
+  // What is left is the legacy LLM_STUDIO_MODEL default, sent blindly: not when LM Studio just said
+  // that this very model is text-only.
+  if (active?.seesImages === false && configured?.model === active.model) return null;
+  return configured;
 }
 
 /** Maps a file extension to its image MIME type, or undefined if unsupported. */
@@ -511,6 +533,8 @@ export interface VisionAugmentation {
   augmentedPrompt: string;
   /** Per-image results that succeeded. */
   images: Array<{ path: string; description: string }>;
+  /** Images that could not be read. The prompt says so, or the model goes looking for a way in. */
+  skippedImages: Array<{ path: string; reason: string }>;
   /** Per-PDF text extractions (digital → text layer; scanned → page-by-page vision OCR). */
   documents: Array<{
     path: string;
@@ -660,20 +684,21 @@ async function ocrScannedPdf(
  * vision sidecar/OCR, digital PDFs via pdf-parse, scanned PDFs via page-render + vision OCR),
  * and returns the prompt augmented with it.
  *
- * Returns null when there are no attachments, or every attachment failed — callers then
- * proceed with the unmodified prompt. Progress/errors are surfaced via the optional onStatus
+ * Returns null when there are no attachments, or no PDF could be read and there were no images —
+ * callers then proceed with the unmodified prompt. An unread image is reported IN the prompt. Progress/errors are surfaced via the optional onStatus
  * callback. (Name kept for the established call site; it now handles documents too.)
  */
 export async function describeAttachedImages(
   userText: string,
   workspacePath: string,
   onStatus?: (message: string) => void,
+  mode?: SessionMode,
 ): Promise<VisionAugmentation | null> {
   const imagePaths = extractImagePaths(userText, workspacePath);
   const pdfPaths = extractPdfPaths(userText, workspacePath);
   if (imagePaths.length === 0 && pdfPaths.length === 0) return null;
 
-  const config = getVisionConfig();
+  const config = await resolveVisionConfig(mode);
 
   // --- PDFs: digital → text layer (pdf-parse); scanned → render pages → OCR via vision. ---
   const documents: VisionAugmentation["documents"] = [];
@@ -739,12 +764,17 @@ export async function describeAttachedImages(
 
   // --- Images: transcribe/describe via the vision model. ---
   const images: Array<{ path: string; description: string }> = [];
+  const skippedImages: VisionAugmentation["skippedImages"] = [];
   if (imagePaths.length > 0) {
     if (!config) {
       onStatus?.(
-        `⚠️  Detected ${imagePaths.length} image(s) but no vision model is configured ` +
-          `(set REI_VISION_MODEL). Skipping visual analysis.`,
+        `⚠️  Detected ${imagePaths.length} image(s) but no vision model is configured and the ` +
+          `active model is not known to read images (set <PROVIDER>_MODEL_VISION or ` +
+          `REI_VISION_MODEL). Skipping visual analysis.`,
       );
+      for (const imagePath of imagePaths) {
+        skippedImages.push({ path: imagePath, reason: "no vision model is available" });
+      }
     } else {
       for (const imagePath of imagePaths) {
         onStatus?.(`🖼️  Analyzing ${path.basename(imagePath)} with ${config.model}…`);
@@ -752,19 +782,25 @@ export async function describeAttachedImages(
           const description = await describeImage(imagePath, { config });
           images.push({ path: imagePath, description });
         } catch (err) {
-          onStatus?.(
-            `⚠️  Could not analyze ${path.basename(imagePath)}: ` +
-              (err instanceof Error ? err.message : String(err)),
-          );
+          const reason = err instanceof Error ? err.message : String(err);
+          onStatus?.(`⚠️  Could not analyze ${path.basename(imagePath)}: ${reason}`);
+          skippedImages.push({ path: imagePath, reason });
         }
       }
     }
   }
 
-  if (images.length === 0 && documents.length === 0) return null;
+  if (images.length === 0 && documents.length === 0 && skippedImages.length === 0) return null;
 
   const imageSections = images.map(
     (img) => `--- Image: ${img.path} ---\n${img.description}`,
+  );
+  // Without this the model got only a path: it spent turns trying to open the PNG with commands.
+  const skippedSections = skippedImages.map(
+    (img) =>
+      `--- Image: ${img.path} ---\n⚠️ EXTRACTION FAILED — ${img.reason}. You cannot see this image ` +
+      `and no tool will show it to you: do NOT try to open it or guess what it shows. Tell the user, ` +
+      `and answer whatever does not depend on it.`,
   );
   // Anti-hallucination guard: a PDF whose extraction produced no REAL text (only page markers /
   // whitespace — scanned with unreadable images, corrupt, or vision OCR returned nothing) must NOT
@@ -783,15 +819,15 @@ export async function describeAttachedImages(
       `user the extraction produced no readable text and suggest a clearer scan or a different file.`
     );
   });
-  const sections = [...imageSections, ...docSections].join("\n\n");
-  const anyEmptyDoc = documents.some((d) => !hasRealContent(d.text));
+  const sections = [...imageSections, ...skippedSections, ...docSections].join("\n\n");
+  const anyFailed = skippedImages.length > 0 || documents.some((d) => !hasRealContent(d.text));
 
   // If the user only attached file(s) with no question, give the model an explicit task so
   // it acts on this turn instead of drifting back to the prior topic.
   const attachmentOnly = isAttachmentOnlyInput(userText, workspacePath);
-  // When a document failed to extract, drop the "faithful transcription" / "summarize" framing —
+  // When an attachment failed to extract, drop the "faithful transcription" / "summarize" framing —
   // those instructions invite the model to confabulate over an EXTRACTION FAILED block.
-  const fidelityNote = anyEmptyDoc
+  const fidelityNote = anyFailed
     ? `Some item(s) below are marked "EXTRACTION FAILED" — treat only the readable content as a ` +
       `transcription and report any failed extraction to the user WITHOUT inventing its content.`
     : `Treat it as a faithful transcription.`;
@@ -803,5 +839,5 @@ export async function describeAttachedImages(
       `[Attached context — the user referenced the document(s)/image(s) below; the text was ` +
       `extracted via OCR / PDF parsing. ${fidelityNote}]\n\n${sections}`;
 
-  return { augmentedPrompt, images, documents };
+  return { augmentedPrompt, images, skippedImages, documents };
 }
