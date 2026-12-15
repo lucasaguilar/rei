@@ -15,7 +15,7 @@ const vision = vi.hoisted(() => ({
   describeImage: vi.fn(async () => "A login form with an email field and a blue Sign in button."),
 }));
 vi.mock("../../tools/vision-sidecar.js", () => ({
-  getVisionConfig: () => vision.config,
+  resolveVisionConfig: async () => vision.config,
   describeImage: vision.describeImage,
 }));
 
