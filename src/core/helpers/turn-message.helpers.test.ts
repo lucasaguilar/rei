@@ -31,18 +31,16 @@ describe("cleanResponseForHistory", () => {
     expect(cleanResponseForHistory(raw)).toContain("<edit>");
   });
 
-  it("strips <think> by default (preserve-thinking is OFF unless opted in)", () => {
-    delete process.env.REI_PRESERVE_THINKING;
-    const clean = cleanResponseForHistory("<think>reasoning</think>Answer.");
-    expect(clean).not.toContain("<think>");
-    expect(clean).toContain("Answer.");
-  });
-
-  it("preserves <think> only when REI_PRESERVE_THINKING=true", () => {
-    process.env.REI_PRESERVE_THINKING = "true";
-    const clean = cleanResponseForHistory("<think>reasoning</think>Answer.");
-    expect(clean).toContain("<think>");
-    expect(clean).toContain("Answer.");
+  it("strips <think> from stored history whatever REI_PRESERVE_THINKING says", () => {
+    // Preserve-thinking re-sends reasoning WITHIN a turn. The history crosses turns, and an old
+    // turn's reasoning there is only bulk the next prompt carries — so it never stays.
+    for (const v of [undefined, "true", "false"]) {
+      if (v === undefined) delete process.env.REI_PRESERVE_THINKING;
+      else process.env.REI_PRESERVE_THINKING = v;
+      const clean = cleanResponseForHistory("<think>reasoning</think>Answer.");
+      expect(clean).not.toContain("<think>");
+      expect(clean).toContain("Answer.");
+    }
     delete process.env.REI_PRESERVE_THINKING;
   });
 });

@@ -2,7 +2,6 @@ import type {
   TurnContext,
   RagNodeSnippet,
 } from "../../context/context-builder.js";
-import { preserveThinkingEnabled } from "../../config/model-runtime.js";
 import { paint } from "../../cli/theme/palette.js";
 
 const FILE_TREE_HEADER = "### PROJECT FILE TREE";
@@ -298,11 +297,9 @@ export function stripThinkingBlock(text: string): string {
 
 /**
  * Cleans an assistant response for SESSION-HISTORY storage (i.e. what gets
- * re-sent to the model on subsequent turns). This is the opt-in lever for
- * "preserve thinking": when REI_PRESERVE_THINKING=true, the <think> reasoning
- * is kept in the stored content so reasoning models (e.g. Qwen3.6 with
- * "Preserve Thinking") receive their prior reasoning back. Default: strip it
- * (recommended for most models — avoids context bloat and repetition loops).
+ * re-sent to the model on subsequent turns). The <think> block always goes: preserve-thinking
+ * re-sends reasoning only within a turn (see preserveThinkingEnabled), and an old turn's reasoning
+ * here would only be bulk that every later prompt carries.
  *
  * NOTE: this only governs HISTORY/context. User-facing display always strips
  * <think> independently (CLI buffer + stripThinkingBlock on yields), so
@@ -340,10 +337,8 @@ export function cleanResponseForHistory(content: string): string {
     .replace(/<request_files>[\s\S]*?(<\/request_files>|$)/gi, "")
     .replace(/<execute_command>[\s\S]*?(<\/execute_command>|$)/gi, "")
     .replace(/<call_tool\b[\s\S]*?(<\/call_tool>|$)/gi, "");
-  // DEFAULT OFF: strip the <think> block from stored history unless preservation is opted in.
-  if (!preserveThinkingEnabled()) {
-    return stripThinkingBlock(clean);
-  }
-  return clean.trim();
+  // The history crosses turns, and preserve-thinking is a within-turn promise (see
+  // preserveThinkingEnabled): an old turn's reasoning is only bulk for every later prompt.
+  return stripThinkingBlock(clean);
 }
 
