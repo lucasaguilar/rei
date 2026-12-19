@@ -37,6 +37,12 @@ export interface ExecutionResult {
    * layer exists to prevent.
    */
   verifyRan?: boolean;
+  /**
+   * The loop stopped at REI_MAX_TURNS, not because the model said it was done. Carried as a flag
+   * because the response cannot be trusted to say so: when the model explained its plan on the
+   * first turn, that explanation IS the response, and it reads like a finished job.
+   */
+  turnLimitReached?: boolean;
   /** Aggregated token usage across all model calls in this turn (max prompt / sum completion). */
   usage?: TokenUsage;
   /**
