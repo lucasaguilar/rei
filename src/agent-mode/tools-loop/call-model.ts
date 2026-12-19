@@ -33,7 +33,7 @@ export async function callModel(params: {
   const { provider, messages, tools, modelOverride, reasoningEffort, logger, onChunk } = params;
 
   // Observability for preserve-thinking: only log when it's actually ON and re-feeding
-  // reasoning — otherwise it's just noise (DEFAULT OFF; opt-in with REI_PRESERVE_THINKING=true).
+  // reasoning — otherwise it's just noise (DEFAULT ON; REI_PRESERVE_THINKING=false turns it off).
   if (preserveThinkingEnabled()) {
     const reasoningCarried = messages.filter(
       (m) => m.role === "assistant" && m.reasoning_content,

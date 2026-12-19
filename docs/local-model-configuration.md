@@ -170,13 +170,16 @@ REI_REASONING_EFFORT_PLANNING=medium  # Planning: deeper reasoning
 
 ### `REI_PRESERVE_THINKING`
 
-**Default: `false`.** Re-feeding prior thinking blocks into subsequent turns causes local models to echo their own reasoning → repetition loops.
+**Default: `true`.** Within one turn, the model gets its own earlier reasoning back on each tool call,
+as its chat template expects. Without it, Qwen4 lost its plan every call and never finished a hard
+task (0/5 off, 5/5 on). It is never carried across turns.
 
 ```env
-REI_PRESERVE_THINKING=false   # Default — do NOT re-send prior thinking
+REI_PRESERVE_THINKING=false   # only for a model that echoes old thoughts into repetition loops
 ```
 
-Only enable for models that demonstrably benefit (rare with local models).
+Better per model, in `rei.config.json`: `"preserveThinking": false` on that model only. The run_command
+loop guard still stops an exact repeated command either way.
 
 ---
 
@@ -203,8 +206,8 @@ REI_REASONING_EFFORT_AGENT=low
 REI_REASONING_EFFORT_ASK=none
 REI_REASONING_EFFORT_PLANNING=medium
 
-# ── Thinking persistence ──
-REI_PRESERVE_THINKING=false
+# ── Thinking persistence (default true; within a turn only) ──
+# REI_PRESERVE_THINKING=false
 ```
 
 ---

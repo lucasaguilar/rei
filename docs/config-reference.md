@@ -206,7 +206,7 @@ carrying them will start taking effect.)
 | `REI_MAX_TURNS` | agent loop turn cap | 12 |
 | `REI_EDIT_MODE` | `direct` vs `sandbox` | direct |
 | `REI_TDD_MODE` | append `&& npm test` to final verify | false |
-| `REI_PRESERVE_THINKING` | re-feed `<think>` within a turn (helps some models, loops others: set it per model with `preserveThinking`) | false |
+| `REI_PRESERVE_THINKING` | re-feed the model's reasoning within a turn (`false` for a model that echoes it into loops; per model: `preserveThinking`) | true |
 | `REI_ON_DEMAND_FILE_CONTEXT[_ASK/_PLANNING/_AGENT]` | on-demand file context per mode | ask/plan=1, agent=0 |
 | `REI_REASONING_EFFORT_[ASK/PLANNING/AGENT]` | thinking cap (none/low/medium/high) | model default |
 | `REI_INVESTIGATE_BEFORE_PRODUCE` | produce-or-bail nudge threshold: at `n` consecutive investigate-only turns (reads/commands/searches that changed nothing) REI injects a "stop investigating, produce now" nudge, and at `n+4` it abandons the turn with what was gathered. **Disabled by default (`0`)** — it counts read-only/MCP calls as "investigate-only" and can prematurely cut legitimately read-heavy work (reading a Jira task over MCP, exploring a large repo). Set e.g. `8` to re-enable | `0` (off) |

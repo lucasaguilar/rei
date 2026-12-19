@@ -8,13 +8,19 @@ import { setActiveModelTuning } from "./model-tuning.js";
  * it (0/5 without, 5/5 with — bench, 2026-12-19). So rei.config.json decides per model, over the env.
  */
 describe("preserveThinkingEnabled", () => {
-  beforeEach(() => vi.stubEnv("REI_PRESERVE_THINKING", ""));
+  beforeEach(() => vi.stubEnv("REI_PRESERVE_THINKING", undefined));
   afterEach(() => {
     vi.unstubAllEnvs();
     setActiveModelTuning(undefined);
   });
 
-  it("is off by default", () => {
+  it("is on by default: within a turn, the model keeps its own plan", () => {
+    vi.stubEnv("REI_PRESERVE_THINKING", undefined);
+    expect(preserveThinkingEnabled()).toBe(true);
+  });
+
+  it("is off when REI_PRESERVE_THINKING=false", () => {
+    vi.stubEnv("REI_PRESERVE_THINKING", "false");
     expect(preserveThinkingEnabled()).toBe(false);
   });
 

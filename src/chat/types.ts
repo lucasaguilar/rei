@@ -6,8 +6,8 @@ export interface ChatMessage {
   role: MessageRole;
   content: string;
   /** Model reasoning (reasoning_content) for assistant messages from reasoning
-   *  models. Stored separately from content; only re-sent to the API when
-   *  REI_PRESERVE_THINKING=true (see toApiMessage). */
+   *  models. Stored separately from content; re-sent within the same turn unless preserve-thinking
+   *  is off for the model (see preserveThinkingEnabled / toApiMessage). */
   reasoning_content?: string;
   /** Structured tool calls emitted by the assistant (function calling). */
   tool_calls?: ToolCall[];

@@ -264,20 +264,22 @@ export function resolveReasoningEffort(mode?: string, personaEffort?: string): s
 }
 
 /**
- * Whether to RE-SEND the model's prior `reasoning_content` back to it on later calls (and keep
- * `<think>` blocks in stored history). Single source of truth for the whole pipeline.
+ * Whether to RE-SEND the model's prior `reasoning_content` to it on the later calls of the SAME turn
+ * (the tool-calling loop). Never across turns: the stored history always drops it. Single source of
+ * truth for the whole pipeline.
  *
- * DEFAULT OFF (opt-in with REI_PRESERVE_THINKING=true, or per model with `preserveThinking` in
- * rei.config.json, which wins). The cost and the benefit are both measured, and both depend on the
- * model: re-fed reasoning made an older local model echo its prior thoughts into repetition loops
- * (the same find/grep re-issued many times), while without it Qwen4 on Splash lost its plan every
- * call and never finished a hard task (0/5 off, 5/5 on — bench, 2026-12-19).
+ * DEFAULT ON (REI_PRESERVE_THINKING=false turns it off; `preserveThinking` per model in
+ * rei.config.json wins over both). Measured: without it Qwen4 on Splash lost its plan every call and
+ * never finished a hard task — 0/5 off, 5/5 on, and better or equal on two more tasks (bench,
+ * 2026-12-19). It is also what the model's own chat template renders and what Pi does. The cost is
+ * model-specific — an older local model echoed re-fed thoughts into repetition loops (2026-06-30) —
+ * so a model like that gets `preserveThinking: false`, and the loop guard still stands behind it.
  */
 export function preserveThinkingEnabled(): boolean {
   // The active model's tuning decides first — see ModelTuning.preserveThinking.
   const perModel = getActiveModelTuning()?.preserveThinking;
   if (typeof perModel === "boolean") return perModel;
-  return process.env.REI_PRESERVE_THINKING === "true";
+  return process.env.REI_PRESERVE_THINKING !== "false";
 }
 
 function floatInRange(
