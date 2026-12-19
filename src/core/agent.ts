@@ -54,6 +54,7 @@ import { isRagEnabled } from "../context/rag/rag-enabled.js";
 import {
   stripAllActionTags,
   CREATED_FILES_MARKER,
+  type ExecutionResult,
 } from "../agent-mode/helpers/patch-helpers.js";
 import { code, paint, RESET } from "../cli/theme/palette.js";
 import { calculateContextBudget } from "../context/context-budget.js";
@@ -81,6 +82,17 @@ import {
   withTurnSpanStream,
   startStepSpan,
 } from "../telemetry/spans.js";
+
+/** The parts of a turn's result that decide whether it succeeded — not the text, which can mislead. */
+export interface TurnOutcomeSummary {
+  failed?: boolean;
+  verified?: boolean;
+  turnLimitReached?: boolean;
+}
+
+function summarizeOutcome(o: ExecutionResult): TurnOutcomeSummary {
+  return { failed: o.failed, verified: o.verified, turnLimitReached: o.turnLimitReached };
+}
 
 export class Agent {
   private scanCache?: {
@@ -126,6 +138,8 @@ export class Agent {
    *  calls). The CLI reads it after the stream ends to show REAL token counts instead of the
    *  chars/4 estimate. Reset at each turn start; undefined when the provider doesn't report usage. */
   private lastTurnUsage?: TokenUsage;
+  /** How the last turn ended, for callers that report it outside the stream (the one-shot's exit code). */
+  private lastTurnOutcome?: TurnOutcomeSummary;
   /**
    * The model the last turn actually ran on — reported, not re-derived.
    *
@@ -138,6 +152,11 @@ export class Agent {
   /** Backend-reported token counts for the last turn, when available (else undefined → estimate). */
   getLastTurnUsage(): TokenUsage | undefined {
     return this.lastTurnUsage;
+  }
+
+  /** How the last turn ended; undefined until a turn completes. */
+  getLastTurnOutcome(): TurnOutcomeSummary | undefined {
+    return this.lastTurnOutcome;
   }
 
   /** The model the last turn ran on (a role's `preferredModel` when one was active). */
@@ -196,6 +215,7 @@ export class Agent {
     this.currentTurnId = this.logger.getTurnId();
     // A new turn starts with no backend-reported usage — the provider may not report any.
     this.lastTurnUsage = undefined;
+    this.lastTurnOutcome = undefined;
     // An active role may prefer a DIFFERENT model than the session's — a reviewer you want a second
     // opinion from. Resolved here, before the tuning, because the two must agree: picking the
     // model without picking its rei.config.json entry runs it on the other model's sampling,
@@ -376,6 +396,7 @@ export class Agent {
       }
       // Stash backend-reported usage for this turn — the CLI reads it after the stream ends.
       this.lastTurnUsage = outcome.usage;
+      this.lastTurnOutcome = summarizeOutcome(outcome);
       this.recordMeasuredPromptTokens(session, outcome.usage);
 
       // Keep the turn's tool traffic in the history, in the order the model saw it. What the model
@@ -552,6 +573,7 @@ export class Agent {
 
       const outcome = await turnPromise;
       this.lastTurnUsage = outcome.usage;
+      this.lastTurnOutcome = summarizeOutcome(outcome);
       this.recordMeasuredPromptTokens(session, outcome.usage);
       session.messages.push({
         role: "assistant",

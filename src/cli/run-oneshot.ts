@@ -1,7 +1,7 @@
 import { chooseStartupPersona } from "../personas/persona-startup.js";
 import { loadPersona } from "../personas/persona-loader.js";
 import { listRoles, loadRole } from "../skills/role-loader.js";
-import { Agent } from "../core/agent.js";
+import { Agent, type TurnOutcomeSummary } from "../core/agent.js";
 import type { ChatSession, SessionMode } from "../chat/types.js";
 import { stripThinkingBlock } from "../core/helpers/turn-message.helpers.js";
 
@@ -37,6 +37,16 @@ const THINKING = "\x10";
 const TEXT = "\x11";
 
 /** The turn's recorded answer: its last message, unless the turn never got to write one. */
+/** Why the last turn is not a success, or undefined when nothing says it failed. */
+function unsuccessfulReason(outcome: TurnOutcomeSummary | undefined): string | undefined {
+  if (outcome?.turnLimitReached) {
+    return "Stopped at the turn limit (REI_MAX_TURNS): the task may be unfinished.";
+  }
+  if (outcome?.verified === false) return "The applied changes do not pass the verify command.";
+  if (outcome?.failed) return "The turn failed.";
+  return undefined;
+}
+
 function recordedAnswer(session: ChatSession): string {
   const last = session.messages.at(-1);
   if (last?.role !== "assistant" || last.tool_calls?.length) return "";
@@ -115,6 +125,13 @@ export async function runOneShot(
   } else {
     // A script checks the exit code, not the length of the file it redirected to.
     process.stderr.write("[REI] The turn ended with no answer.\n");
+    process.exitCode = 1;
+  }
+  // The answer stays on stdout either way — it says what was done — but the exit code must not
+  // call a half-finished or unverified run a success.
+  const problem = unsuccessfulReason(agent.getLastTurnOutcome());
+  if (problem) {
+    process.stderr.write(`[REI] ${problem}\n`);
     process.exitCode = 1;
   }
 

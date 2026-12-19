@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent } from "../core/agent.js";
+import type { Agent, TurnOutcomeSummary } from "../core/agent.js";
 import type { ChatSession } from "../chat/types.js";
 import { runOneShot, type OneShotOptions } from "./run-oneshot.js";
 
@@ -37,7 +37,12 @@ afterEach(() => {
 });
 
 /** An agent that streams `chunks`, then records `final` the way streamTurn does: before its tail. */
-function fakeAgent(chunks: string[], final = "", tail: string[] = []): Agent {
+function fakeAgent(
+  chunks: string[],
+  final = "",
+  tail: string[] = [],
+  outcome?: TurnOutcomeSummary,
+): Agent {
   return {
     async *streamTurn(session: ChatSession) {
       seen = session;
@@ -47,6 +52,7 @@ function fakeAgent(chunks: string[], final = "", tail: string[] = []): Agent {
       yield* tail;
     },
     getLastTurnUsage: () => undefined,
+    getLastTurnOutcome: () => outcome,
   } as unknown as Agent;
 }
 
@@ -71,6 +77,34 @@ describe("one-shot output and exit code", () => {
     expect(stdout).toBe("");
     expect(stderr).toMatch(/no answer/i);
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe("an answer that is not a success", () => {
+  // A script sees only stdout and the exit code: a run that stopped halfway must not read as done.
+  it("fails when the turn stopped at the turn limit, and keeps the answer", async () => {
+    await run(fakeAgent(["\x11Fixed a.ts"], "Fixed a.ts", ["Applied 1 edit"], { turnLimitReached: true }));
+    expect(stdout).toBe("Fixed a.ts\n");
+    expect(stderr).toMatch(/turn limit/i);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("fails when the applied changes do not pass the verify command", async () => {
+    await run(fakeAgent(["\x11Done"], "Done", [], { verified: false }));
+    expect(stderr).toMatch(/verif/i);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("fails when the turn itself reported a failure", async () => {
+    await run(fakeAgent(["\x11Could not do it"], "Could not do it", [], { failed: true }));
+    expect(stderr).toMatch(/failed/i);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("succeeds when the verify passed", async () => {
+    await run(fakeAgent(["\x11Done"], "Done", [], { verified: true }));
+    expect(stderr).toBe("");
+    expect(process.exitCode).toBeUndefined();
   });
 });
 
