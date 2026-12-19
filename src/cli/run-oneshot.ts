@@ -42,7 +42,10 @@ function unsuccessfulReason(outcome: TurnOutcomeSummary | undefined): string | u
   if (outcome?.turnLimitReached) {
     return "Stopped at the turn limit (REI_MAX_TURNS): the task may be unfinished.";
   }
-  if (outcome?.verified === false) return "The applied changes do not pass the verify command.";
+  // With no edits nothing was checked, and the outcome reports that as verified:false too.
+  if (outcome?.verified === false && (outcome.editCount ?? 0) > 0) {
+    return "The applied changes do not pass the verify command.";
+  }
   if (outcome?.failed) return "The turn failed.";
   return undefined;
 }

@@ -90,9 +90,17 @@ describe("an answer that is not a success", () => {
   });
 
   it("fails when the applied changes do not pass the verify command", async () => {
-    await run(fakeAgent(["\x11Done"], "Done", [], { verified: false }));
+    await run(fakeAgent(["\x11Done"], "Done", [], { verified: false, editCount: 1 }));
     expect(stderr).toMatch(/verif/i);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("succeeds on a turn that edited nothing, though no verify vouched for it", async () => {
+    // A read-only answer has nothing to verify: the outcome then says verified:false, and that
+    // used to make every read-only one-shot exit 1.
+    await run(fakeAgent(["\x11It says hi"], "It says hi", [], { verified: false, editCount: 0 }));
+    expect(stderr).toBe("");
+    expect(process.exitCode).toBeUndefined();
   });
 
   it("fails when the turn itself reported a failure", async () => {
