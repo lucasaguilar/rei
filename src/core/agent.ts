@@ -89,6 +89,8 @@ export interface TurnOutcomeSummary {
   verified?: boolean;
   turnLimitReached?: boolean;
   unusedNewFiles?: string[];
+  /** Edits the turn applied. `verified: false` means a failed check only when there were some. */
+  editCount?: number;
 }
 
 function summarizeOutcome(o: ExecutionResult): TurnOutcomeSummary {
@@ -97,6 +99,7 @@ function summarizeOutcome(o: ExecutionResult): TurnOutcomeSummary {
     verified: o.verified,
     turnLimitReached: o.turnLimitReached,
     unusedNewFiles: o.unusedNewFiles,
+    editCount: o.validProposedPatches.length,
   };
 }
 
