@@ -267,13 +267,16 @@ export function resolveReasoningEffort(mode?: string, personaEffort?: string): s
  * Whether to RE-SEND the model's prior `reasoning_content` back to it on later calls (and keep
  * `<think>` blocks in stored history). Single source of truth for the whole pipeline.
  *
- * DEFAULT OFF (opt-in with REI_PRESERVE_THINKING=true). Re-feeding reasoning piles up near-identical
- * prior thoughts inside the native tools loop and makes local models echo them → repetition loops
- * (the same find/grep or git command re-issued many times). Industry-standard usage treats thinking
- * as ephemeral-per-turn, not re-fed; the continuity benefit is speculative while the loop cost is
- * concrete. Opt in only for a model that demonstrably benefits from seeing its prior reasoning.
+ * DEFAULT OFF (opt-in with REI_PRESERVE_THINKING=true, or per model with `preserveThinking` in
+ * rei.config.json, which wins). The cost and the benefit are both measured, and both depend on the
+ * model: re-fed reasoning made an older local model echo its prior thoughts into repetition loops
+ * (the same find/grep re-issued many times), while without it Qwen4 on Splash lost its plan every
+ * call and never finished a hard task (0/5 off, 5/5 on — bench, 2026-12-19).
  */
 export function preserveThinkingEnabled(): boolean {
+  // The active model's tuning decides first — see ModelTuning.preserveThinking.
+  const perModel = getActiveModelTuning()?.preserveThinking;
+  if (typeof perModel === "boolean") return perModel;
   return process.env.REI_PRESERVE_THINKING === "true";
 }
 

@@ -53,6 +53,12 @@ export interface ModelTuning {
    * A translation like `"high": "xhigh"` is the USER's declared equivalence, not one REI invents.
    */
   thinkingLevelMap?: Record<string, string | null>;
+  /**
+   * Whether this model gets its own earlier reasoning back within a turn; beats
+   * REI_PRESERVE_THINKING. Per model because the effect flips with the model: one echoed it into
+   * repetition loops, Qwen4 on Splash solved a hard task only with it (0/5 without, 5/5 with).
+   */
+  preserveThinking?: boolean;
 }
 
 type ProvidersConfig = Record<string, { models?: ModelTuning[] }>;

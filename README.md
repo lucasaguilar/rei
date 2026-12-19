@@ -368,6 +368,7 @@ model you actually run. This is where a local setup stops being "it works" and b
 | `temperature`, `topP`, `topK`, `*Penalty` | sampling | Start from the model card. Local models differ far more than cloud ones here. |
 | `thinking` | `"off"` for a model that should never reason | Blunt but effective on a model that spirals. |
 | `thinkingLevelMap` | translates REI's levels to the ones **this** model accepts | See below — this one bites. |
+| `preserveThinking` | gives the model its earlier reasoning back within a turn | `true` if the model loses its plan between tool calls and never finishes; `false` if it echoes old thoughts into loops. |
 
 **Why `thinkingLevelMap` matters.** REI accepts `none · minimal · low · medium · high · xhigh`, but a
 given model usually understands fewer. Qwen3.8 knows only `low · medium · xhigh`, and **its template
