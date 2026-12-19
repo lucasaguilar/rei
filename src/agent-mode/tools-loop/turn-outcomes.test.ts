@@ -86,6 +86,24 @@ describe("buildTurnLimitOutcome", () => {
     });
     expect(result.verified).toBe(true);
     expect(result.response).toContain("turn limit");
+    expect(result.turnLimitReached).toBe(true);
+  });
+
+  it("marks the limit even when the response is the model's own explanation", async () => {
+    // The text then never mentions the limit, so a caller cannot tell from it that work may be left.
+    validateProposedPatches.mockResolvedValueOnce({ success: true });
+    const result = await buildTurnLimitOutcome({
+      loopCount: 10,
+      maxTurns: 10,
+      workspacePath: "/ws",
+      directMode: true,
+      logger: fakeLogger,
+      virtualEdits: oneEdit,
+      firstTurnExplanation: "I will fix a.ts",
+      appendCreatedSummary: (r) => r,
+    });
+    expect(result.response).not.toContain("turn limit");
+    expect(result.turnLimitReached).toBe(true);
   });
 
   it("reports a guided failure when nothing was queued", async () => {
@@ -102,5 +120,6 @@ describe("buildTurnLimitOutcome", () => {
     expect(result.failed).toBe(true);
     expect(validateProposedPatches).not.toHaveBeenCalled();
     expect(result.response).toContain("REI_MAX_TURNS=13");
+    expect(result.turnLimitReached).toBe(true);
   });
 });
