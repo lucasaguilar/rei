@@ -24,6 +24,7 @@ an answer.
 Session:
   -s, --session <name>           Open (or create) a named session
       --persona <name>           Run as that persona (e.g. daily) instead of the coding agent
+      --role <name>              One-shot only: run under that role (e.g. diff-auditor)
   -c, --continue                 Resume the most recently updated session
       --force                    Steal the lock if another terminal holds it
       --workspace <path>         Project directory (default: the current one)
