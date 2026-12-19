@@ -88,10 +88,22 @@ export interface TurnOutcomeSummary {
   failed?: boolean;
   verified?: boolean;
   turnLimitReached?: boolean;
+  unusedNewFiles?: string[];
 }
 
 function summarizeOutcome(o: ExecutionResult): TurnOutcomeSummary {
-  return { failed: o.failed, verified: o.verified, turnLimitReached: o.turnLimitReached };
+  return {
+    failed: o.failed,
+    verified: o.verified,
+    turnLimitReached: o.turnLimitReached,
+    unusedNewFiles: o.unusedNewFiles,
+  };
+}
+
+/** Points at the files the turn left behind that nothing uses — for the user to delete or keep. */
+function unusedFilesNotice(files: string[] | undefined): string {
+  if (!files?.length) return "";
+  return `\n${paint("warn", `⚠️  [REI] ${files.length} new file(s) nothing references — leftover probes? Delete them or wire them up:`)}\n${files.map((f) => `   - ${f}`).join("\n")}\n`;
 }
 
 export class Agent {
@@ -466,6 +478,8 @@ export class Agent {
           }
         }
 
+        const leftovers = unusedFilesNotice(outcome.unusedNewFiles);
+        if (leftovers) yield leftovers;
         return;
       }
 
@@ -506,6 +520,8 @@ export class Agent {
         }
       }
 
+      const leftovers = unusedFilesNotice(outcome.unusedNewFiles);
+      if (leftovers) yield leftovers;
       return;
     }
 
