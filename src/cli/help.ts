@@ -19,7 +19,7 @@ Usage:
   rei --config                   Re-run the setup wizard
 
 One-shot output goes to stdout and nothing else, so it pipes. The exit code is 0 only when there is
-an answer.
+an answer. Without a terminal (or with --no-input) the setup wizard never opens: rei fails instead.
 
 Session:
   -s, --session <name>           Open (or create) a named session
@@ -28,6 +28,7 @@ Session:
   -c, --continue                 Resume the most recently updated session
       --force                    Steal the lock if another terminal holds it
       --workspace <path>         Project directory (default: the current one)
+      --no-input                 Never open the setup wizard; fail if something is missing
       --no-auto-index            Skip the startup repo index
 
 Output:

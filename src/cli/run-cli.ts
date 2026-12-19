@@ -220,6 +220,10 @@ export function parseCliArgs(args: string[]): {
       continue;
     }
 
+    // --no-input belongs to the `rei` launcher (never open the wizard). It passes its arguments
+    // through, so it is dropped here or it would become part of the prompt.
+    if (arg === "--no-input") continue;
+
     // --continue/-c: resume the most recent session instead of starting fresh.
     if (arg === "--continue" || arg === "-c") {
       continueSession = true;

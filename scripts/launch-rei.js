@@ -692,10 +692,11 @@ async function runPreflight() {
     const model = process.env[`${prefix}_MODEL`] || process.env[`${prefix}_MODEL_AGENT`];
     if (!model) return { ok: false, reason: `no ${prefix}_MODEL set for provider "${provider}"` };
 
-    // Cloud: the only hard requirement is a real API key. Prompt for just that if missing.
+    // Cloud: the only hard requirement is a real API key. Prompt for just that if missing — unless
+    // the launcher says nobody is there to answer.
     if (CLOUD_PROVIDERS.includes(provider)) {
         const keyVar = API_KEY_VAR[provider];
-        if (isPlaceholder(process.env[keyVar])) {
+        if (isPlaceholder(process.env[keyVar]) && !process.argv.includes('--no-input')) {
             note(`${provider} needs an API key to run.`, 'One more thing');
             await ensureCloudApiKey(provider);
         }
