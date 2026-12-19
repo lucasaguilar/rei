@@ -63,6 +63,7 @@ They live in `rei.config.json` at the workspace root, keyed by model id:
 | `presencePenalty`, `frequencyPenalty`, `repetitionPenalty` | anti-repetition | pinned at `0` they silently cancel the `REI_AGENT_*_PENALTY` values from `.env` |
 | `reasoningEffort` | thinking budget | `none` / `low` / `medium` / `high` / `xhigh`, if the model honours it |
 | `thinkingLevelMap` | maps REI's levels to what the model accepts | for models that reject a level outright |
+| `preserveThinking` | give the model its earlier reasoning back within a turn; beats `REI_PRESERVE_THINKING` | `true` for models that lose their plan without it (Qwen4); `false` for ones that echo it into loops |
 
 The model id is matched with the org prefix stripped, so one entry covers `qwen/x`, `orcarouter/x`
 and a bare `x`.
@@ -205,7 +206,7 @@ carrying them will start taking effect.)
 | `REI_MAX_TURNS` | agent loop turn cap | 12 |
 | `REI_EDIT_MODE` | `direct` vs `sandbox` | direct |
 | `REI_TDD_MODE` | append `&& npm test` to final verify | false |
-| `REI_PRESERVE_THINKING` | re-feed `<think>` (⚠️ loops) | false |
+| `REI_PRESERVE_THINKING` | re-feed `<think>` within a turn (helps some models, loops others: set it per model with `preserveThinking`) | false |
 | `REI_ON_DEMAND_FILE_CONTEXT[_ASK/_PLANNING/_AGENT]` | on-demand file context per mode | ask/plan=1, agent=0 |
 | `REI_REASONING_EFFORT_[ASK/PLANNING/AGENT]` | thinking cap (none/low/medium/high) | model default |
 | `REI_INVESTIGATE_BEFORE_PRODUCE` | produce-or-bail nudge threshold: at `n` consecutive investigate-only turns (reads/commands/searches that changed nothing) REI injects a "stop investigating, produce now" nudge, and at `n+4` it abandons the turn with what was gathered. **Disabled by default (`0`)** — it counts read-only/MCP calls as "investigate-only" and can prematurely cut legitimately read-heavy work (reading a Jira task over MCP, exploring a large repo). Set e.g. `8` to re-enable | `0` (off) |
