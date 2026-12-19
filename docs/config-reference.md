@@ -111,6 +111,18 @@ Two gotchas, in order of how often they bite:
 - With no per-model entry, setting only `<PREFIX>_TEMPERATURE` does not change agent tool-calling —
   that path reads `REI_AGENT_TEMPERATURE`.
 
+### Nothing configured: the model's sampling, or REI's
+
+On `openai-compat` (Splash) and `omlx`, a field no one configured is **not sent**: both servers fill
+it with the model's own published sampling (Splash: the family's; oMLX: `generation_config.json`).
+The "Default" column above applies to every other provider — LM Studio, Ollama, MTPLX, the cloud —
+whose server-side defaults are their own, and where REI's mild temperature and penalties keep greedy
+decoding from looping.
+
+| Var | What | Default |
+|---|---|---|
+| `REI_SAMPLING_DEFAULTS` | `model`: leave unset fields to the server on every provider; `rei`: send REI's numbers on every provider | per provider (above) |
+
 ## Budget (agnostic, overrides provider)
 
 | Var | What | Default |

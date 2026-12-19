@@ -1,3 +1,4 @@
+import { configuredSampling, leavesSamplingToServer } from "../config/sampling-source.js";
 import type { ChatMessage } from "../chat/types.js";
 import type {
   ModelProvider,
@@ -73,6 +74,28 @@ export abstract class OpenAiCompatibleProvider implements ModelProvider {
    * Subclasses opt in; the base stays off so nothing new is sent to backends that would ignore it.
    */
   protected forwardsTemplateKwargs = false;
+
+  /**
+   * Whether this backend fills an unset sampling field with the MODEL's published value, so REI
+   * should send only what was configured (see config/sampling-source). Off in the base: a server
+   * whose defaults are its own gets REI's numbers, as before.
+   */
+  protected samplingFromModel = false;
+  /** This provider's env prefix (`OPENAI_COMPAT`, `OMLX`…), to tell a configured knob from a default. */
+  protected samplingEnvPrefix?: string;
+
+  protected leavesSampling(): boolean {
+    return leavesSamplingToServer(this.samplingFromModel);
+  }
+
+  /** A chat-path knob: the model's tuning, else the env; REI's default only when not left to the server. */
+  private chatSampling(tuned: number | undefined, envName: string, reiDefault: number | undefined) {
+    if (tuned !== undefined) return tuned;
+    if (!this.leavesSampling()) return reiDefault;
+    return this.samplingEnvPrefix
+      ? configuredSampling(process.env[`${this.samplingEnvPrefix}_${envName}`])
+      : undefined;
+  }
 
   /** The provider's default model id — lets callers resolve its per-model tuning (rei.config.json). */
   getModel(): string {
@@ -252,6 +275,7 @@ export abstract class OpenAiCompatibleProvider implements ModelProvider {
       maxTokens: getMaxOutputTokens(),
       options,
       chatTemplateKwargs: this.templateKwargs(options?.reasoningEffort),
+      leaveUnsetSamplingToServer: this.leavesSampling(),
     });
   }
 
@@ -272,6 +296,7 @@ export abstract class OpenAiCompatibleProvider implements ModelProvider {
         maxTokens: getMaxOutputTokens(),
         options,
         chatTemplateKwargs: this.templateKwargs(options?.reasoningEffort),
+        leaveUnsetSamplingToServer: this.leavesSampling(),
       },
       onDelta,
     );
@@ -292,11 +317,14 @@ export abstract class OpenAiCompatibleProvider implements ModelProvider {
       model: modelOverride ?? this.model,
       messages: mergeLeadingSystemMessages(messages).map(toApiMessage),
       stream,
-      temperature: t?.temperature ?? this.temperature,
       max_tokens: getMaxOutputTokens(),
-      frequency_penalty: t?.frequencyPenalty ?? this.frequencyPenalty,
-      presence_penalty: t?.presencePenalty ?? this.presencePenalty,
     };
+    const temperature = this.chatSampling(t?.temperature, "TEMPERATURE", this.temperature);
+    const frequency = this.chatSampling(t?.frequencyPenalty, "FREQUENCY_PENALTY", this.frequencyPenalty);
+    const presence = this.chatSampling(t?.presencePenalty, "PRESENCE_PENALTY", this.presencePenalty);
+    if (temperature !== undefined) requestBody.temperature = temperature;
+    if (frequency !== undefined) requestBody.frequency_penalty = frequency;
+    if (presence !== undefined) requestBody.presence_penalty = presence;
     if (t?.topP !== undefined) requestBody.top_p = t.topP;
     if (t?.topK !== undefined) requestBody.top_k = t.topK;
     if (t?.minP !== undefined) requestBody.min_p = t.minP;

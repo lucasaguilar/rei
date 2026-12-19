@@ -107,6 +107,8 @@ export interface OpenAIToolsParams {
    * `presence_penalty` / `reasoning_effort`. Defaults to omitting nothing.
    */
   omitParams?: readonly string[];
+  /** Leave sampling nobody configured to the server — see config/sampling-source. */
+  leaveUnsetSamplingToServer?: boolean;
   /**
    * Extra variables for the SERVER-SIDE chat template (`chat_template_kwargs`). Some params are not
    * engine params at all but Jinja variables the template reads — Qwen3.8's reasoning level is one:
@@ -158,7 +160,7 @@ function buildToolsRequestBody(
 ): Record<string, unknown> {
   const { model, messages, tools, options } = params;
   const maxTokens = params.maxTokens ?? getMaxOutputTokens();
-  const sampling = resolveAgentSampling();
+  const sampling = resolveAgentSampling(params.leaveUnsetSamplingToServer);
   const body: Record<string, unknown> = {
     model: options?.model ?? model,
     messages: mergeLeadingSystemMessages(messages).map(toApiMessage),
@@ -168,11 +170,11 @@ function buildToolsRequestBody(
     ...(tools.length > 0
       ? { tools: tools.map(toWireTool), tool_choice: "auto" }
       : {}),
-    temperature: sampling.temperature,
-    ...(sampling.frequencyPenalty > 0
+    ...(sampling.temperature !== undefined ? { temperature: sampling.temperature } : {}),
+    ...(sampling.frequencyPenalty !== undefined && sampling.frequencyPenalty > 0
       ? { frequency_penalty: sampling.frequencyPenalty }
       : {}),
-    ...(sampling.presencePenalty > 0
+    ...(sampling.presencePenalty !== undefined && sampling.presencePenalty > 0
       ? { presence_penalty: sampling.presencePenalty }
       : {}),
     ...(sampling.topP !== undefined ? { top_p: sampling.topP } : {}),

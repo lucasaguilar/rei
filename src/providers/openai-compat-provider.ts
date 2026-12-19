@@ -22,6 +22,9 @@ import {
  *   OPENAI_COMPAT_TEMPLATE_KWARGS  "true" if it forwards chat_template_kwargs (default: false)
  */
 export class OpenAiCompatProvider extends OpenAiCompatibleProvider {
+  // Splash/oMLX apply the model's own sampling to a field left out (see config/sampling-source).
+  protected samplingFromModel = true;
+  protected samplingEnvPrefix = "OPENAI_COMPAT";
   constructor(params?: { baseUrl?: string; apiKey?: string; model?: string }) {
     super();
 

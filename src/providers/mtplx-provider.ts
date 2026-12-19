@@ -25,6 +25,7 @@ import {
  * Todo lo demás (streaming, tool calling, reasoning, penalties) es manejado por la clase base.
  */
 export class MtplxProvider extends OpenAiCompatibleProvider {
+  protected samplingEnvPrefix = "MTPLX";
   constructor(params?: { baseUrl?: string; apiKey?: string; model?: string }) {
     super();
 
