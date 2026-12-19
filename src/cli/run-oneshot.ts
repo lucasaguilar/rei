@@ -1,5 +1,6 @@
 import { chooseStartupPersona } from "../personas/persona-startup.js";
 import { loadPersona } from "../personas/persona-loader.js";
+import { listRoles, loadRole } from "../skills/role-loader.js";
 import { Agent } from "../core/agent.js";
 import type { ChatSession, SessionMode } from "../chat/types.js";
 import { stripThinkingBlock } from "../core/helpers/turn-message.helpers.js";
@@ -28,6 +29,8 @@ export interface OneShotOptions {
   verbose?: boolean;
   /** --persona: who REI is for this one answer. */
   persona?: string;
+  /** --role: the posture for this one answer (e.g. "diff-auditor"). */
+  role?: string;
 }
 
 const THINKING = "\x10";
@@ -52,11 +55,23 @@ export async function runOneShot(
     process.stderr.write(`${reason}\n`);
     process.exitCode = 1;
   };
+  if (options.role) {
+    // With a persona active the agent ignores the role, so the audit would not be one.
+    if (options.persona) return refuse("--role and --persona can't be used together.");
+    const role = loadRole(options.role, workspacePath);
+    if (!role) {
+      const names = listRoles(workspacePath).map((r) => r.name).join(", ") || "(none)";
+      return refuse(`Unknown role "${options.role}". Available: ${names}.`);
+    }
+    // Unlike /role, the role's baseMode is not adopted: the subcommand already says what this run
+    // may do, and `rei plan` must not start editing because of a line in a role file.
+    session.activeRole = role.name;
+  }
   // A one-shot is a new session: --persona, else REI_PERSONA. Unlike the interactive CLI there is
   // nobody to read a warning and fix it, so an invalid persona is an error, not plain REI.
   const chosen = chooseStartupPersona({
     flag: options.persona,
-    envDefault: process.env.REI_PERSONA,
+    envDefault: options.role ? undefined : process.env.REI_PERSONA, // a typed --role beats a default
     resumed: false,
   });
   if (chosen.name) {

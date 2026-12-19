@@ -82,12 +82,17 @@ export async function runCli(args: string[]): Promise<void> {
           metrics: parsed.metrics,
           verbose: parsed.verbose,
           persona: parsed.persona,
+          role: parsed.role,
         }),
       );
       return;
     }
 
     if (command === "chat") {
+      if (parsed.role) {
+        console.error("--role works with ask, plan and agent. In a session, use /role <name>.");
+        process.exit(1);
+      }
       const autoIndex = !parsed.noAutoIndex;
       await runChat(agent, workspacePath, autoIndex, {
         name: parsed.sessionName,
@@ -120,6 +125,8 @@ export function parseCliArgs(args: string[]): {
   help: boolean;
   /** --persona <name>: run as that persona this time (docs/persona-spec.md). */
   persona?: string;
+  /** --role <name>: the role a one-shot runs under (docs/roles-spec.md). */
+  role?: string;
 } {
   const positional: string[] = [];
   let workspaceInput: string | undefined;
@@ -132,6 +139,7 @@ export function parseCliArgs(args: string[]): {
   let forceSession = false;
   let help = false;
   let persona: string | undefined;
+  let role: string | undefined;
 
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -199,6 +207,19 @@ export function parseCliArgs(args: string[]): {
       continue;
     }
 
+    // --role <name>: the role this one-shot runs under — `/role` for a run with no session.
+    if (arg === "--role" || arg.startsWith("--role=")) {
+      const inline = arg.startsWith("--role=");
+      const value = inline ? arg.slice("--role=".length).trim() : args[i + 1];
+      if (!value || value.startsWith("-")) {
+        console.error("Missing value for --role");
+        process.exit(1);
+      }
+      role = value;
+      if (!inline) i += 1;
+      continue;
+    }
+
     // --continue/-c: resume the most recent session instead of starting fresh.
     if (arg === "--continue" || arg === "-c") {
       continueSession = true;
@@ -253,6 +274,7 @@ export function parseCliArgs(args: string[]): {
     forceSession,
     help,
     persona,
+    role,
   };
 }
 

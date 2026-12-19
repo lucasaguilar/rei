@@ -74,6 +74,41 @@ describe("one-shot output and exit code", () => {
   });
 });
 
+describe("--role", () => {
+  const writeRole = () => {
+    fs.mkdirSync(path.join(ws, ".rei/roles"), { recursive: true });
+    fs.writeFileSync(path.join(ws, ".rei/roles/critic.md"), "---\nname: critic\nbaseMode: agent\n---\nBe harsh.");
+  };
+
+  it("activates the role and keeps the mode of the subcommand", async () => {
+    writeRole();
+    await run(fakeAgent(["\x11ok"], "ok"), { role: "Critic" });
+    expect(seen?.activeRole).toBe("critic");
+    expect(seen?.mode).toBe("planning"); // typed `plan`: a role must not turn that into edits
+  });
+
+  it("fails without running the turn when the role does not exist", async () => {
+    await run(fakeAgent(["\x11ok"], "ok"), { role: "nope" });
+    expect(seen).toBeUndefined();
+    expect(stderr).toMatch(/nope.*auditor/s);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("refuses --role together with --persona, which would silently ignore the role", async () => {
+    await run(fakeAgent(["\x11ok"], "ok"), { role: "auditor", persona: "daily" });
+    expect(seen).toBeUndefined();
+    expect(stderr).toMatch(/--role.*--persona/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("beats the project's default persona", async () => {
+    vi.stubEnv("REI_PERSONA", "nope");
+    await run(fakeAgent(["\x11ok"], "ok"), { role: "auditor" });
+    expect(seen?.activeRole).toBe("auditor");
+    expect(seen?.persona).toBeUndefined();
+  });
+});
+
 describe("the process exit code", () => {
   it("is 1 when the one-shot refuses to run", () => {
     const r = spawnSync(
