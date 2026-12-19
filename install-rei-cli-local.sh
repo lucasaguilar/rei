@@ -116,13 +116,40 @@ load_env_file() {
 # Check if --config or --help flags were passed
 want_config=0
 want_help=0
+no_input=0
+command=""
+workspace=""
+skip=""
 for arg in "$@"; do
   if [ "$arg" = "--config" ]; then
     want_config=1
   elif [ "$arg" = "--help" ] || [ "$arg" = "-h" ] || [ "$arg" = "help" ]; then
     want_help=1
+  elif [ "$arg" = "--no-input" ]; then
+    no_input=1
   fi
+  # The subcommand is the first word that is neither a flag nor a flag's value: looking only at $1
+  # turned `rei --workspace X ask "..."` into an interactive chat.
+  if [ -n "$skip" ]; then
+    [ "$skip" = "--workspace" ] && workspace="$arg"
+    skip=""
+    continue
+  fi
+  case "$arg" in
+    --workspace|--session|-s|--persona|--role) skip="$arg" ;;
+    --workspace=*) workspace="${arg#--workspace=}" ;;
+    -*) ;;
+    *) [ -z "$command" ] && command="$arg" ;;
+  esac
 done
+
+# The wizard needs someone to answer it. In a script, a pipe or a cron job it would wait forever (or
+# draw itself into the output file), so there the launcher reports the problem and fails instead.
+[ -t 0 ] && [ -t 1 ] || no_input=1
+fail_without_wizard() {
+  echo "rei: $1 Run \`rei --config\` in a terminal to set it up." >&2
+  exit 1
+}
 
 if [ "$want_help" -eq 1 ]; then
   echo "██████╗ ███████╗██╗"
@@ -143,11 +170,12 @@ fi
 [ -f "$HOME/.rei/.env" ] && load_env_file "$HOME/.rei/.env" machine
 
 # Canonical per-project location is .rei/.env; a root .env is the legacy one and still honoured.
+project_dir="${workspace:-.}"
 project_env=""
-if [ -f .rei/.env ]; then
-  project_env=".rei/.env"
-elif [ -f .env ]; then
-  project_env=".env"
+if [ -f "$project_dir/.rei/.env" ]; then
+  project_env="$project_dir/.rei/.env"
+elif [ -f "$project_dir/.env" ]; then
+  project_env="$project_dir/.env"
 fi
 
 env_exists=0
@@ -164,21 +192,24 @@ if [ "$want_config" -eq 1 ]; then
   echo "🔄 Starting interactive configuration wizard..."
   node "$HOME/.rei/scripts/launch-rei.js"
 elif [ "$env_exists" -eq 0 ]; then
+  [ "$no_input" -eq 1 ] && fail_without_wizard "no configuration found for $(cd "$project_dir" 2>/dev/null && pwd || echo "$project_dir")."
   echo "🔄 No configuration found — starting setup wizard..."
   node "$HOME/.rei/scripts/launch-rei.js"
-elif node "$HOME/.rei/scripts/launch-rei.js" --preflight; then
+elif node "$HOME/.rei/scripts/launch-rei.js" --preflight $([ "$no_input" -eq 1 ] && echo --no-input); then
   # Preflight passed (may have just saved a new API key) — reload env so the launch sees it.
   [ -f "$HOME/.rei/.env" ] && load_env_file "$HOME/.rei/.env" machine
   [ -n "$project_env" ] && load_env_file "$project_env"
   # Pass the subcommand through. This used to hardcode `chat`, so `rei ask|plan|agent "<task>"`
   # — the one-shots the help and the README both advertise — silently opened an interactive
   # session instead (and failed outright when piped, with no TTY).
-  case "${1:-}" in
+  case "$command" in
     ask|plan|agent|chat) REI_CMD="" ;;
     *) REI_CMD="chat" ;;
   esac
-  REI_WORKSPACE_PATH="${REI_WORKSPACE_PATH:-"$(pwd)"}" node "$HOME/.rei/bin/rei.js" ${REI_CMD} "$@"
+  # An explicit --workspace also beats a REI_WORKSPACE_PATH the project's .env carries.
+  REI_WORKSPACE_PATH="${workspace:-${REI_WORKSPACE_PATH:-"$(pwd)"}}" node "$HOME/.rei/bin/rei.js" ${REI_CMD} "$@"
 else
+  [ "$no_input" -eq 1 ] && fail_without_wizard "cannot run here (see above)."
   echo "🔄 Launching setup wizard to finish configuration..."
   node "$HOME/.rei/scripts/launch-rei.js"
 fi

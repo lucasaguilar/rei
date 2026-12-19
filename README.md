@@ -809,7 +809,13 @@ rei agent "fix the failing test in auth.test.ts"
 
 rei ask "…" --metrics    # timings and token counts on stderr
 rei ask "…" --verbose    # plus full tool output and diffs (reasoning is already on)
+
+rei plan --role diff-auditor "Audit main...HEAD against TASK.md" > AUDIT.md
 ```
+
+The exit code is 0 only when there is an answer. Without a terminal — a script, a pipe, cron — or with
+`--no-input`, a missing configuration or an unreachable model is an error, never the setup wizard.
+`--role` runs under a role but keeps the permissions of the subcommand you typed.
 
 **Server** — an OpenAI-compatible API (`/chat/completions`, `/models`, `/healthz`):
 
