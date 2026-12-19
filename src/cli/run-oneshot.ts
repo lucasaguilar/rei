@@ -2,6 +2,7 @@ import { chooseStartupPersona } from "../personas/persona-startup.js";
 import { loadPersona } from "../personas/persona-loader.js";
 import { Agent } from "../core/agent.js";
 import type { ChatSession, SessionMode } from "../chat/types.js";
+import { stripThinkingBlock } from "../core/helpers/turn-message.helpers.js";
 
 /**
  * One prompt, one turn — the non-interactive entry point.
@@ -32,6 +33,13 @@ export interface OneShotOptions {
 const THINKING = "\x10";
 const TEXT = "\x11";
 
+/** The turn's recorded answer: its last message, unless the turn never got to write one. */
+function recordedAnswer(session: ChatSession): string {
+  const last = session.messages.at(-1);
+  if (last?.role !== "assistant" || last.tool_calls?.length) return "";
+  return stripThinkingBlock(last.content).trim();
+}
+
 export async function runOneShot(
   agent: Agent,
   workspacePath: string,
@@ -40,6 +48,10 @@ export async function runOneShot(
   options: OneShotOptions = {},
 ): Promise<void> {
   const session: ChatSession = { messages: [], mode };
+  const refuse = (reason: string): void => {
+    process.stderr.write(`${reason}\n`);
+    process.exitCode = 1;
+  };
   // A one-shot is a new session: --persona, else REI_PERSONA. Unlike the interactive CLI there is
   // nobody to read a warning and fix it, so an invalid persona is an error, not plain REI.
   const chosen = chooseStartupPersona({
@@ -49,11 +61,7 @@ export async function runOneShot(
   });
   if (chosen.name) {
     const loaded = loadPersona(chosen.name, workspacePath);
-    if (!loaded.ok) {
-      process.stderr.write(`${loaded.error}\n`);
-      process.exitCode = 1;
-      return;
-    }
+    if (!loaded.ok) return refuse(loaded.error);
     session.persona = loaded.persona.name;
   }
   const trace = (s: string): void => {
@@ -84,7 +92,16 @@ export async function runOneShot(
     answer = "";
   }
 
-  process.stdout.write(answer.trim() + "\n");
+  // Notices can also come AFTER the answer — a turn that applied edits ends with "applied" and the
+  // diffs — and the rule above then discards the answer itself. The session still has it.
+  const finalAnswer = answer.trim() || recordedAnswer(session);
+  if (finalAnswer) {
+    process.stdout.write(finalAnswer + "\n");
+  } else {
+    // A script checks the exit code, not the length of the file it redirected to.
+    process.stderr.write("[REI] The turn ended with no answer.\n");
+    process.exitCode = 1;
+  }
 
   if (!options.metrics) return;
 
@@ -105,7 +122,7 @@ export async function runOneShot(
   process.stderr.write(
     `\n[metrics] mode=${mode} ttft=${ttft.toFixed(2)}s total=${total.toFixed(2)}s ` +
       `in=${usage?.promptTokens ?? "n/a"} out=${out ?? "n/a"} ` +
-      `answer=${answer.trim().length} narration=${narration} tools=${statuses} ` +
+      `answer=${finalAnswer.length} narration=${narration} tools=${statuses} ` +
       `speed=${speed} tok/s\n`,
   );
 }
