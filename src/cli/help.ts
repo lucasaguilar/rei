@@ -18,7 +18,8 @@ Usage:
   rei agent   "<task>"           One-shot: do the work, edits files
   rei --config                   Re-run the setup wizard
 
-One-shot output goes to stdout and nothing else, so it pipes.
+One-shot output goes to stdout and nothing else, so it pipes. The exit code is 0 only when there is
+an answer.
 
 Session:
   -s, --session <name>           Open (or create) a named session
