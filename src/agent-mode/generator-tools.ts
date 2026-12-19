@@ -8,6 +8,7 @@ import type { McpRegistry } from "../tools/mcp/mcp-registry.js";
 import { mcpToolsToDefinitions } from "../contracts/tool-definitions.js";
 import { retainAndMaybeSpill } from "./tools-loop/tool-output-store.js";
 import { startStepSpan } from "../telemetry/spans.js";
+import { findUnusedNewFiles } from "./tools-loop/unused-new-files.js";
 import { getMaxTurns } from "../config/model-runtime.js";
 import {
   CREATED_FILES_MARKER,
@@ -239,11 +240,15 @@ export async function executeAgentTurnWithTools(params: {
 
   // Attaches the turn's aggregated token usage AND the messages it appended (see
   // ExecutionResult.turnMessages: dropping them is what made the next turn re-prefill from scratch).
-  const attachUsage = (r: ExecutionResult): ExecutionResult => ({
-    ...r,
-    ...(turnUsage ? { usage: turnUsage } : {}),
-    turnMessages: currentMessages.slice(loopStart),
-  });
+  const attachUsage = (r: ExecutionResult): ExecutionResult => {
+    const unusedNewFiles = findUnusedNewFiles(workspacePath, createdFiles);
+    return {
+      ...r,
+      ...(turnUsage ? { usage: turnUsage } : {}),
+      ...(unusedNewFiles.length > 0 ? { unusedNewFiles } : {}),
+      turnMessages: currentMessages.slice(loopStart),
+    };
+  };
 
   // Finalize with whatever was gathered (queued edits + one final verify); reused by turn-limit + loop-guard abandon.
   const finalizeAtLimit = () =>

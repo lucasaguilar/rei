@@ -43,6 +43,8 @@ export interface ExecutionResult {
    * first turn, that explanation IS the response, and it reads like a finished job.
    */
   turnLimitReached?: boolean;
+  /** Files this turn created that nothing references — likely leftover probes (see unused-new-files). */
+  unusedNewFiles?: string[];
   /** Aggregated token usage across all model calls in this turn (max prompt / sum completion). */
   usage?: TokenUsage;
   /**

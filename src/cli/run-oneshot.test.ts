@@ -101,6 +101,14 @@ describe("an answer that is not a success", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("names the new files nothing uses, without failing the run", async () => {
+    // Leftover probe scripts are a cleanup to point at, not a failed task.
+    await run(fakeAgent(["\x11Done"], "Done", [], { verified: true, unusedNewFiles: ["probe.mjs"] }));
+    expect(stdout).toBe("Done\n");
+    expect(stderr).toMatch(/probe\.mjs/);
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it("succeeds when the verify passed", async () => {
     await run(fakeAgent(["\x11Done"], "Done", [], { verified: true }));
     expect(stderr).toBe("");

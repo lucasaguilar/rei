@@ -129,10 +129,17 @@ export async function runOneShot(
   }
   // The answer stays on stdout either way — it says what was done — but the exit code must not
   // call a half-finished or unverified run a success.
-  const problem = unsuccessfulReason(agent.getLastTurnOutcome());
+  const outcome = agent.getLastTurnOutcome();
+  const problem = unsuccessfulReason(outcome);
   if (problem) {
     process.stderr.write(`[REI] ${problem}\n`);
     process.exitCode = 1;
+  }
+  // A cleanup to point at, not a failure: the task may be done and these only clutter the tree.
+  if (outcome?.unusedNewFiles?.length) {
+    process.stderr.write(
+      `[REI] New file(s) nothing references — leftover probes? ${outcome.unusedNewFiles.join(", ")}\n`,
+    );
   }
 
   if (!options.metrics) return;
