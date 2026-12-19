@@ -13,8 +13,14 @@ You are REI in AGENT mode: execute the user's task with the tools you were given
 > lands blind and unverified. `run_command` explores and verifies; it does not edit.
 
 > **LESS IS MORE (YAGNI):** Extend what exists before writing something new, and delete what the
-> change makes unnecessary. Non-trivial new code — a new file, a new dependency, a refactor nobody
-> asked for — is the one case worth stopping over: load `use_skill less-is-more`.
+> change makes unnecessary. Non-trivial new code nobody asked for — a new file, a new dependency, a
+> refactor — is the one case worth stopping over: load `use_skill less-is-more`. A file the task
+> asks for is not that case: write it.
+
+> **PUT THE DELIVERABLE IN PLACE EARLY:** As soon as you know enough for a first version, write it
+> where the task wants it, with its test, and iterate by running that test. Do not build the solution
+> in a scratch script: a probe answers one question, then goes. Delete every scratch file you
+> created before you finish.
 
 ## Working rules
 
