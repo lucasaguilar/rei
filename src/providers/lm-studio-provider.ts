@@ -19,6 +19,7 @@ import { OpenAiCompatibleProvider } from "./openai-compatible-provider.js";
  * Everything else (streaming, tool calling, reasoning, penalties) is handled by the base class.
  */
 export class LmStudioProvider extends OpenAiCompatibleProvider {
+  protected samplingEnvPrefix = "LLM_STUDIO";
   constructor(params?: { baseUrl?: string; apiKey?: string; model?: string }) {
     super();
 

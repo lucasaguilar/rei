@@ -12,6 +12,7 @@
  */
 import { getActiveModelTuning, type ModelTuning } from "./model-tuning.js";
 import { normalizeProviderName } from "../providers/provider-names.js";
+import { configuredSampling } from "./sampling-source.js";
 
 function positiveInt(value: string | undefined, fallback: number): number {
   const n = parseInt(value ?? "", 10);
@@ -294,9 +295,10 @@ function floatInRange(
 }
 
 export interface AgentSampling {
-  temperature: number;
-  frequencyPenalty: number;
-  presencePenalty: number;
+  /** Undefined only when the server is left to pick (see sampling-source): then it is not sent. */
+  temperature?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
   /** From per-model tuning only (config-only, no env knob). Sent to the model when defined. top_k,
    *  min_p and repetition_penalty are non-OpenAI-standard extensions local runtimes accept;
    *  all are omitted unless configured, so an unset field is never invented. */
@@ -323,11 +325,15 @@ export interface AgentSampling {
  *   REI_AGENT_FREQUENCY_PENALTY   (default 0.3)
  *   REI_AGENT_PRESENCE_PENALTY    (default 0.3)
  */
-export function resolveAgentSampling(): AgentSampling {
-  // Per-model tuning (rei.config.json) wins over the global env knob for each parameter.
+export function resolveAgentSampling(leaveUnsetToServer = false): AgentSampling {
+  // Per-model tuning (rei.config.json) wins over the global env knob for each parameter. With
+  // neither, the server's own default (the model's, on Splash/oMLX) or REI's anti-loop 0.3.
   const t = getActiveModelTuning();
-  const pick = (value: number | undefined, env: string | undefined): number =>
-    value !== undefined ? clampFloat(value, 0, 2) : floatInRange(env, 0.3, 0, 2);
+  const pick = (value: number | undefined, env: string | undefined): number | undefined => {
+    if (value !== undefined) return clampFloat(value, 0, 2);
+    if (leaveUnsetToServer) return configuredSampling(env);
+    return floatInRange(env, 0.3, 0, 2);
+  };
   return {
     temperature: pick(t?.temperature, process.env.REI_AGENT_TEMPERATURE),
     frequencyPenalty: pick(t?.frequencyPenalty, process.env.REI_AGENT_FREQUENCY_PENALTY),
