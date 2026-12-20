@@ -51,6 +51,6 @@ describe("fetchChat applies the active per-model tuning", () => {
     const body = await captureBody();
     expect(body).not.toHaveProperty("top_p");
     expect(body).not.toHaveProperty("top_k");
-    expect(body).toHaveProperty("temperature");
+    expect(body).not.toHaveProperty("temperature");
   });
 });

@@ -105,7 +105,7 @@ describe("config resolvers honor the active tuning (precedence over env defaults
     const s = resolveAgentSampling();
     expect(s.temperature).toBe(0.6); // config wins over env
     expect(s.presencePenalty).toBe(0);
-    expect(s.frequencyPenalty).toBe(0.3); // not in config → env default
+    expect(s.frequencyPenalty).toBeUndefined(); // in neither → left to the model
   });
 
   it("resolveAgentSampling surfaces topP/topK from the tuning (undefined when not set)", () => {

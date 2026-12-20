@@ -19,8 +19,6 @@ import {
  * calling, reasoning and penalties all come from the base.
  */
 export class OmlxProvider extends OpenAiCompatibleProvider {
-  // Splash/oMLX apply the model's own sampling to a field left out (see config/sampling-source).
-  protected samplingFromModel = true;
   protected samplingEnvPrefix = "OMLX";
   constructor(params?: { baseUrl?: string; apiKey?: string; model?: string }) {
     super();

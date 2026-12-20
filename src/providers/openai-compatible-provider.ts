@@ -75,17 +75,11 @@ export abstract class OpenAiCompatibleProvider implements ModelProvider {
    */
   protected forwardsTemplateKwargs = false;
 
-  /**
-   * Whether this backend fills an unset sampling field with the MODEL's published value, so REI
-   * should send only what was configured (see config/sampling-source). Off in the base: a server
-   * whose defaults are its own gets REI's numbers, as before.
-   */
-  protected samplingFromModel = false;
   /** This provider's env prefix (`OPENAI_COMPAT`, `OMLX`…), to tell a configured knob from a default. */
   protected samplingEnvPrefix?: string;
 
   protected leavesSampling(): boolean {
-    return leavesSamplingToServer(this.samplingFromModel);
+    return leavesSamplingToServer();
   }
 
   /** A chat-path knob: the model's tuning, else the env; REI's default only when not left to the server. */

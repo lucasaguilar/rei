@@ -5,6 +5,7 @@ const KEYS = [
   "REI_AGENT_TEMPERATURE",
   "REI_AGENT_FREQUENCY_PENALTY",
   "REI_AGENT_PRESENCE_PENALTY",
+  "REI_SAMPLING_DEFAULTS",
 ] as const;
 
 function okResponse(): Response {
@@ -49,8 +50,9 @@ describe("openaiCompleteChatWithTools — anti-loop sampling", () => {
     vi.restoreAllMocks();
   });
 
-  it("does NOT decode greedily by default (temp>0 + penalties sent)", async () => {
+  it("under REI_SAMPLING_DEFAULTS=rei, does NOT decode greedily (temp>0 + penalties sent)", async () => {
     for (const k of KEYS) delete process.env[k];
+    process.env.REI_SAMPLING_DEFAULTS = "rei";
     const body = await capturedBody();
     expect(body.temperature).toBe(0.3);
     expect(body.frequency_penalty).toBe(0.3);

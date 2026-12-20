@@ -12,7 +12,7 @@
  */
 import { getActiveModelTuning, type ModelTuning } from "./model-tuning.js";
 import { normalizeProviderName } from "../providers/provider-names.js";
-import { configuredSampling } from "./sampling-source.js";
+import { configuredSampling, leavesSamplingToServer } from "./sampling-source.js";
 
 function positiveInt(value: string | undefined, fallback: number): number {
   const n = parseInt(value ?? "", 10);
@@ -320,14 +320,17 @@ export interface AgentSampling {
  * presence penalties to break those loops at the source (complementing the degenerate-guard,
  * which only catches a loop AFTER it starts).
  *
- * Override per knob:
- *   REI_AGENT_TEMPERATURE         (default 0.3; set 0 for deterministic tool-calls, e.g. cloud)
- *   REI_AGENT_FREQUENCY_PENALTY   (default 0.3)
- *   REI_AGENT_PRESENCE_PENALTY    (default 0.3)
+ * Those defaults now apply only under REI_SAMPLING_DEFAULTS=rei: by default a knob nobody set is
+ * left out, so the server applies the model's own published sampling (see config/sampling-source).
+ *
+ * Override per knob (the model's block in rei.config.json wins over these):
+ *   REI_AGENT_TEMPERATURE         (REI default 0.3; set 0 for deterministic tool-calls, e.g. cloud)
+ *   REI_AGENT_FREQUENCY_PENALTY   (REI default 0.3)
+ *   REI_AGENT_PRESENCE_PENALTY    (REI default 0.3)
  */
-export function resolveAgentSampling(leaveUnsetToServer = false): AgentSampling {
+export function resolveAgentSampling(leaveUnsetToServer = leavesSamplingToServer()): AgentSampling {
   // Per-model tuning (rei.config.json) wins over the global env knob for each parameter. With
-  // neither, the server's own default (the model's, on Splash/oMLX) or REI's anti-loop 0.3.
+  // neither, the server's own default (the model's) or, under REI_SAMPLING_DEFAULTS=rei, REI's 0.3.
   const t = getActiveModelTuning();
   const pick = (value: number | undefined, env: string | undefined): number | undefined => {
     if (value !== undefined) return clampFloat(value, 0, 2);
