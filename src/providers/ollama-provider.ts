@@ -13,6 +13,7 @@ import {
 } from "./openai-tool-caller.js";
 import { getContextWindow, getMaxOutputTokens } from "../config/model-runtime.js";
 import { getActiveModelTuning } from "../config/model-tuning.js";
+import { configuredSampling, leavesSamplingToServer } from "../config/sampling-source.js";
 
 interface OllamaChatResponse {
   message?: {
@@ -337,7 +338,7 @@ interface OllamaRequestOptions {
   repeat_penalty?: number;
 }
 
-// Match the LM Studio provider: non-zero temperature + repetition penalties to stop
+// REI_SAMPLING_DEFAULTS=rei only: non-zero temperature + repetition penalties to stop
 // cyclic repetition loops ("I will check X. I will check Y. I will check X...").
 const DEFAULT_OLLAMA_TEMPERATURE = 0.6;
 const DEFAULT_OLLAMA_FREQUENCY_PENALTY = 0.3;
@@ -486,22 +487,7 @@ function buildOllamaRequestOptions(): OllamaRequestOptions {
     num_ctx: contextWindow > 0 ? contextWindow : undefined,
     num_predict: getMaxOutputTokens(),
     num_thread: parseOptionalPositiveInteger(process.env.OLLAMA_NUM_THREAD),
-    // Float-aware (the old integer parser floored 0.6 → 0, forcing greedy decoding).
-    temperature: parseOptionalFloat(
-      process.env.OLLAMA_TEMPERATURE,
-      DEFAULT_OLLAMA_TEMPERATURE,
-      { min: 0, max: 2 },
-    ),
-    frequency_penalty: parseOptionalFloat(
-      process.env.OLLAMA_FREQUENCY_PENALTY,
-      DEFAULT_OLLAMA_FREQUENCY_PENALTY,
-      { min: 0, max: 2 },
-    ),
-    presence_penalty: parseOptionalFloat(
-      process.env.OLLAMA_PRESENCE_PENALTY,
-      DEFAULT_OLLAMA_PRESENCE_PENALTY,
-      { min: 0, max: 2 },
-    ),
+    ...ollamaSampling(),
   };
   // Opt-in only — otherwise Ollama uses its own repeat_penalty default (1.1).
   if (process.env.OLLAMA_REPEAT_PENALTY) {
@@ -512,6 +498,23 @@ function buildOllamaRequestOptions(): OllamaRequestOptions {
     );
   }
   return options;
+}
+
+/** Temperature and penalties: what OLLAMA_* configures, the Modelfile's for the rest (see
+ *  config/sampling-source); REI's anti-loop defaults only under REI_SAMPLING_DEFAULTS=rei. */
+function ollamaSampling(): Pick<OllamaRequestOptions, "temperature" | "frequency_penalty" | "presence_penalty"> {
+  const knob = (env: string | undefined, reiDefault: number) =>
+    leavesSamplingToServer()
+      ? configuredSampling(env)
+      : // Float-aware (the old integer parser floored 0.6 → 0, forcing greedy decoding).
+        parseOptionalFloat(env, reiDefault, { min: 0, max: 2 });
+  const picked = {
+    temperature: knob(process.env.OLLAMA_TEMPERATURE, DEFAULT_OLLAMA_TEMPERATURE),
+    frequency_penalty: knob(process.env.OLLAMA_FREQUENCY_PENALTY, DEFAULT_OLLAMA_FREQUENCY_PENALTY),
+    presence_penalty: knob(process.env.OLLAMA_PRESENCE_PENALTY, DEFAULT_OLLAMA_PRESENCE_PENALTY),
+  };
+  // An unset key must be absent, not `undefined`: the request body is spread into, and tuned on top.
+  return Object.fromEntries(Object.entries(picked).filter(([, v]) => v !== undefined));
 }
 
 function parseOptionalPositiveInteger(

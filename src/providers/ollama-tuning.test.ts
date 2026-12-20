@@ -36,11 +36,11 @@ describe("ollama chat path applies the active per-model tuning", () => {
     expect(opts.top_k).toBe(20);
   });
 
-  it("without tuning, keeps env defaults (no top_p/top_k injected)", async () => {
+  it("without tuning, sends no sampling: the Modelfile's applies", async () => {
     setActiveModelTuning(undefined);
     const opts = await captureOptions();
     expect(opts).not.toHaveProperty("top_p");
     expect(opts).not.toHaveProperty("top_k");
-    expect(opts).toHaveProperty("temperature");
+    expect(opts).not.toHaveProperty("temperature");
   });
 });

@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../chat/types.js";
+import { cloudChatTemperature } from "../config/sampling-source.js";
 import type {
   ModelProvider,
   CompletionOptions,
@@ -277,9 +278,7 @@ function buildGeminiRequestBody(
 
   const body: Record<string, unknown> = {
     contents,
-    generationConfig: {
-      temperature: 0,
-    },
+    generationConfig: cloudChatTemperature(),
   };
 
   if (systemText) {
