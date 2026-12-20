@@ -112,7 +112,13 @@ export function detectProjectType(workspacePath: string): ProjectDetection {
       ? "tsconfig.build.json"
       : "tsconfig.json";
     command = `npx tsc -p ${tsconfigPath} --noEmit --pretty false`;
-  } else if (has("package.json") || has("index.js") || has("index.mjs")) {
+  } else if (
+    (has("package.json") || has("index.js") || has("index.mjs")) &&
+    // A Python package manifest outranks a package.json: Django's carries only the tooling of its
+    // admin JavaScript, and verifying it as JavaScript ran `node --check` over unrelated files.
+    // requirements.txt does not count — a JavaScript app may keep one for a helper script.
+    !(has("setup.py") || has("pyproject.toml") || has("setup.cfg"))
+  ) {
     type = "javascript";
     // A `jsconfig.json` is the project saying "check my JavaScript": tsc reads it (including
     // `checkJs`) and reports real type errors, which beats parsing every file. Only when it is
@@ -145,6 +151,7 @@ export function detectProjectType(workspacePath: string): ProjectDetection {
     has("requirements.txt") ||
     has("pyproject.toml") ||
     has("setup.py") ||
+    has("setup.cfg") ||
     hasExt(".py")
   ) {
     type = "python";
