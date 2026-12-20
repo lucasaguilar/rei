@@ -1,45 +1,84 @@
 # Local Model Configuration for REI
 
-> **Goal:** Tune sampling parameters per-model so local LLMs (Ornith, Qwen, etc.) execute tools reliably without repetition loops, excessive thinking, or flaky patches.
+> **Goal:** get a local model working with the fewest settings. REI asks for the window, the output
+> cap and — when a family needs it — how its reasoning levels map. Sampling comes from the model.
 
 ---
 
-## Why This Matters
+## What the wizard writes
 
-REI's agent loop is where sampling parameters matter most. The model calls tools (`edit_file`, `read_files`, shell commands), applies patches to the filesystem, and runs auto-verify (`tsc --noEmit`). If the sampling is wrong:
+For each local model you pick, the wizard proposes one block in `rei.config.json` and shows it
+before writing:
 
-| Symptom | Root Cause |
+```json
+{
+  "providers": {
+    "openai-compat": {
+      "models": [
+        { "id": "local/Swift-Qwen4-35B-A3B-oQ4e-mtp", "contextWindow": 98304, "maxTokens": 16384 }
+      ]
+    }
+  }
+}
+```
+
+- `contextWindow`: the window you chose, capped to what the server reported loading. The model
+  must be LOADED with at least that window.
+- `maxTokens`: the output cap for one reply.
+- `thinkingLevelMap`: only for a family whose template knows fewer reasoning levels than REI.
+  Qwen3.8 gets one (its template knows only low / medium / xhigh); other families get none.
+
+No sampling, and no `preserveThinking`: both already have the right default.
+
+---
+
+## Where sampling comes from
+
+REI sends no sampling field nobody configured. Each server fills what is left out with the model's
+own published values:
+
+| Server | What it applies |
 |---|---|
-| Same tool call repeats 4+ times in one turn | `temperature: 0` (greedy) → degenerate loop |
-| Patches fail verify, model retries 3+ times | `temperature` too high → syntactic noise |
-| Model "thinks" for 2000+ tokens before acting | `reasoning_effort` too high, or `preserveThinking` on |
-| Tool calls malformed / hallucinated | `frequencyPenalty` too low → token repetition |
+| Splash (`openai-compat`) | the family's published sampling |
+| oMLX | the model's `generation_config.json`, or its per-model settings |
+| LM Studio | the model's `model.yaml` (hub models carry the publisher's sampling) |
+| Ollama | the Modelfile's parameters |
+| Cloud APIs | the model's own default |
+
+An LM Studio model downloaded straight from Hugging Face, without a `model.yaml`, may get LM
+Studio's own values instead — if it misbehaves, set the sampling in its block.
 
 ---
 
-## Current Architecture
+## When a model needs tuning
 
-REI resolves sampling parameters in **`src/config/model-runtime.ts`**:
+| Symptom | First thing to try |
+|---|---|
+| Same tool call repeats 4+ times in one turn | add `frequencyPenalty` (0.3–0.5) to the block |
+| Patches fail verify, model retries 3+ times | lower `temperature` in the block |
+| Model "thinks" for 2000+ tokens before acting | lower `REI_REASONING_EFFORT_AGENT` |
+| Echoes old thoughts into a loop | `"preserveThinking": false` in the block |
 
+Add the fields to that model's block — `temperature`, `topP`, `topK`, `minP`, `presencePenalty`,
+`frequencyPenalty`, `repetitionPenalty`, `reasoningEffort`, `preserveThinking`. A field in the block
+wins over every env variable, for that model only:
+
+```json
+{ "id": "qwen/qwen3.6-35b-a3b", "contextWindow": 65536, "maxTokens": 16384,
+  "temperature": 0.6, "frequencyPenalty": 0.5 }
 ```
-resolveAgentSampling() → { temperature, frequencyPenalty, presencePenalty }
-```
 
-Resolution order (global, same for all models):
-
-| Parameter | Env Variable | Default | Range |
-|---|---|---|---|
-| `temperature` | `REI_AGENT_TEMPERATURE` | `0.3` | 0–2 |
-| `frequencyPenalty` | `REI_AGENT_FREQUENCY_PENALTY` | `0.3` | 0–2 |
-| `presencePenalty` | `REI_AGENT_PRESENCE_PENALTY` | `0.3` | 0–2 |
-
-**Limitation:** One set of values for all models. What's optimal for Ornith 35B is not optimal for Qwen 35B-A3B.
-
-Each provider (`lm-studio-provider.ts`, `mtplx-provider.ts`) also has its own defaults at the provider level (`0.6` temp, `0.3` penalties), which apply to non-agent chat paths.
+The env knobs still work as a global override for every model: `REI_AGENT_TEMPERATURE /
+_FREQUENCY_PENALTY / _PRESENCE_PENALTY` (agent mode) and `<PROVIDER>_TEMPERATURE / …` (chat). To go
+back to REI's old anti-loop numbers everywhere — agent 0.3 with 0.3 penalties, local chat 0.6 —
+set `REI_SAMPLING_DEFAULTS=rei`. See [config-reference.md](config-reference.md).
 
 ---
 
-## Recommended Parameters Per Model
+## Starting points for models that loop
+
+Values measured on earlier models when their own sampling looped. Use them only for a model that
+needs them; a model whose publisher recommends sampling should start from that recipe.
 
 ### Ornith 1.0-35B (MoE, ~3B active)
 
@@ -93,70 +132,7 @@ reasoning_effort:   "none" # Gemma doesn't support native thinking
 
 ---
 
-## Applying Per-Model Overrides
-
-### Option 1: JSON in `.env` (portable, no code changes)
-
-Add a single variable that maps normalized model names to their sampling config:
-
-```env
-REI_MODEL_SAMPLING_OVERRIDES={
-  "ornith-1.0-35b": { "temperature": 0.35, "frequencyPenalty": 0.8, "presencePenalty": 0.6 },
-  "qwen3.6-27b": { "temperature": 0.4, "frequencyPenalty": 0.8, "presencePenalty": 0.6 },
-  "qwen3.6-35b-a3b": { "temperature": 0.6, "frequencyPenalty": 0.5, "presencePenalty": 0.0 },
-  "gemma": { "temperature": 0.35, "frequencyPenalty": 0.7, "presencePenalty": 0.5 }
-}
-```
-
-**How it works:**
-1. REI reads `LMSTUDIO_MODEL` (e.g., `mlx-community/ornith-1.0-35b`)
-2. Normalizes: strips prefix → `ornith-1.0-35b`
-3. Looks up in the JSON map
-4. Merges overrides on top of global defaults (`resolveAgentSampling()`)
-
-**Fallback chain:** `env override → global defaults` (unknown models always work)
-
-### Option 2: Built-in model table + env override
-
-A TypeScript object in `model-runtime.ts` with known models pre-configured, overridable via `.env`:
-
-```ts
-const MODEL_SAMPLING_MAP = {
-  "ornith-1.0-35b":       { temperature: 0.35, frequencyPenalty: 0.8, presencePenalty: 0.6 },
-  "qwen3.6-27b":          { temperature: 0.4,  frequencyPenalty: 0.8, presencePenalty: 0.6 },
-  "qwen3.6-35b-a3b":      { temperature: 0.6,  frequencyPenalty: 0.5, presencePenalty: 0.0 },
-};
-```
-
-**Priority:** `env override > built-in table > global defaults`
-
----
-
-## Model Name Detection
-
-### The Problem
-
-Model names arrive from different sources with different formats:
-
-| Source | Example |
-|---|---|
-| HuggingFace full ID | `mlx-community/ornith-1.0-35b` |
-| LM Studio UI | `mlx-community/qwen3.6-27b` |
-| User shorthand | `ornith` |
-| Thinking variant | `mlx-community/qwen3.6-27b-thinking` |
-
-### Normalization Strategy
-
-```
-"mlx-community/Ornith-1.0-35B"  →  lowercase  →  strip prefix  →  "ornith-1.0-35b"
-"qwen3.6-27b-thinking"          →  lowercase  →  strip suffix  →  "qwen3.6-27b"
-```
-
-**Matching:** `normalized.includes(key) || key.includes(normalized)` — handles both full and short names.
-
----
-
-## Preventing Thinking Loops
+## Reasoning
 
 ### `REI_REASONING_EFFORT_<MODE>`
 
@@ -180,41 +156,3 @@ REI_PRESERVE_THINKING=false   # only for a model that echoes old thoughts into r
 
 Better per model, in `rei.config.json`: `"preserveThinking": false` on that model only. The run_command
 loop guard still stops an exact repeated command either way.
-
----
-
-## Quick Reference: Your `.env` for 3 Local Models
-
-```env
-# ── Provider & model ──
-LMSTUDIO_MODEL=mlx-community/ornith-1.0-35b
-
-# ── Global defaults (fallback for unknown models) ──
-REI_AGENT_TEMPERATURE=0.3
-REI_AGENT_FREQUENCY_PENALTY=0.3
-REI_AGENT_PRESENCE_PENALTY=0.3
-
-# ── Per-model overrides (JSON) ──
-REI_MODEL_SAMPLING_OVERRIDES={
-  "ornith-1.0-35b": { "temperature": 0.35, "frequencyPenalty": 0.8, "presencePenalty": 0.6 },
-  "qwen3.6-27b": { "temperature": 0.4, "frequencyPenalty": 0.8, "presencePenalty": 0.6 },
-  "qwen3.6-35b-a3b": { "temperature": 0.6, "frequencyPenalty": 0.5, "presencePenalty": 0.0 }
-}
-
-# ── Reasoning per mode ──
-REI_REASONING_EFFORT_AGENT=low
-REI_REASONING_EFFORT_ASK=none
-REI_REASONING_EFFORT_PLANNING=medium
-
-# ── Thinking persistence (default true; within a turn only) ──
-# REI_PRESERVE_THINKING=false
-```
-
----
-
-## Implementation Notes
-
-- **No new files required** — everything fits in `model-runtime.ts` + `.env`
-- **No breaking changes** — unknown models fall through to existing behavior
-- **Runtime resolution** — no recompile needed when changing `.env`
-- **Works with hot model switching** — `resolveModelSampling(this.model)` called per-provider instantiation
