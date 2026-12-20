@@ -26,6 +26,32 @@ const write = (rel: string, body = "") => {
 const detect = () => detectProjectType(ws);
 
 describe("Python — a syntax check, upgraded to a type check when the project configured one", () => {
+  // Django's root carries setup.py, setup.cfg and a package.json that only runs the linters and
+  // tests of its admin JavaScript. Read as a JavaScript project, the agent was verified with
+  // `node --check` over unrelated .js files — a command that failed regardless of its Python fix,
+  // and on which it spent six turns of a SWE-bench task. A Python package manifest is the project.
+  it("a Python package with a package.json for its frontend tooling is Python", () => {
+    write("setup.py", "from setuptools import setup\nsetup()\n");
+    write("setup.cfg", "[metadata]\nname = Django\n");
+    write("package.json", '{"name":"Django","scripts":{"test":"grunt test"}}');
+    write("django/__init__.py", "");
+    expect(detect().type).toBe("python");
+    expect(detect().verifyCommand).toContain("py_compile");
+  });
+
+  it("the same with pyproject.toml as the manifest", () => {
+    write("pyproject.toml", "[project]\nname='x'\n");
+    write("package.json", '{"name":"x"}');
+    expect(detect().type).toBe("python");
+  });
+
+  it("a JavaScript project with a requirements.txt for a helper script stays JavaScript", () => {
+    write("package.json", '{"name":"x"}');
+    write("index.js", "console.log(1)\n");
+    write("requirements.txt", "requests\n");
+    expect(detect().type).toBe("javascript");
+  });
+
   it("uses py_compile when nothing is configured (syntax only, and that is the honest claim)", () => {
     write("requirements.txt", "flask\n");
     write("app.py", "print(1)\n");
