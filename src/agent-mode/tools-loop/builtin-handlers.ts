@@ -11,6 +11,7 @@ import { getAllowedDirs } from "../../tools/sandbox-config.js";
 import { getToolOutput } from "./tool-output-store.js";
 import { searchWeb } from "../../tools/search-tool.js";
 import { getWeather, formatWeatherOutput } from "../../tools/weather-tool.js";
+import { webToolsEnabled } from "../../config/model-runtime.js";
 import type { GitChange } from "../../workspace/git-changes.js";
 import { detectGitChanges, getGitStatus } from "../../workspace/git-changes.js";
 import {
@@ -95,11 +96,17 @@ function formatGitStatus(files: string[]): string {
   return `\n### 📁 Git Status (porcelain):\n\n${lines.join("\n")}\n`;
 }
 
+// The tools are not offered when off, but a model can call one it remembers by name.
+const WEB_TOOLS_OFF =
+  "\nERROR: the internet tools are off in this session (REI_WEB_TOOLS=false). Work from the " +
+  "workspace: read the code, run it and its tests.\n";
+
 /** web_search → REI's built-in web search, formatted for the model. */
 export async function handleWebSearch(
   query: string,
   ctx: StatusCtx & { provider: ModelProvider },
 ): Promise<string> {
+  if (!webToolsEnabled()) return WEB_TOOLS_OFF;
   ctx.logger.logInfo(`[tools] web_search: "${query}"`);
   ctx.emitStatus(`🔍  [REI] Searching the web: ${query}`);
   const results = await searchWeb(query, ctx.provider);
@@ -108,6 +115,7 @@ export async function handleWebSearch(
 
 /** weather → REI's built-in weather lookup, formatted for the model. */
 export async function handleWeather(location: string, ctx: StatusCtx): Promise<string> {
+  if (!webToolsEnabled()) return WEB_TOOLS_OFF;
   ctx.logger.logInfo(`[tools] weather: "${location}"`);
   ctx.emitStatus(`🌤️  [REI] Weather: ${location}`);
   const weatherRes = await getWeather(location);
