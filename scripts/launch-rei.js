@@ -2,10 +2,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn, execSync } from 'child_process';
-import { select, text, password, confirm, note, intro, isCancel, cancel, spinner } from '@clack/prompts';
+import { select, text, password, confirm, note, intro, isCancel, cancel } from '@clack/prompts';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
-import { fetchCardSampling } from './model-card.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -493,65 +492,38 @@ async function pickModel(provider, message, initialModel, preFetched) {
     return custom.trim();
 }
 
-/** Family-aware default sampling for a local model — a sane starting point the user can calibrate.
- *  When the wizard could read the model's card (`card`, see scripts/model-card.js), its
- *  temperature/topP/topK replace the family values below; everything else still comes from here.
+/** The rei.config.json block for a freshly selected local model: only what REI cannot learn from
+ *  the server. The window chosen at the context step, the output cap and — for a family whose
+ *  template knows fewer reasoning levels than REI — the level map.
  *
- *  Calibrated for AGENT CODING, not chat: this block feeds resolveAgentSampling() (the tools path
- *  only — chat/ask read <PREFIX>_TEMPERATURE), and a per-model value always wins over the global
- *  REI_AGENT_* env. So these are the values a fresh setup actually runs with.
- *
- *  - temperature 0.35 (was 0.6, the Qwen CHAT recipe): lower = more deterministic tool calls and
- *    fewer repetition loops. 0.6 is for prose; coding wants the model to commit, not improvise.
- *  - frequencyPenalty 0.5 (was 0.3, the bare anti-loop floor): the lever that breaks loops at the
- *    source on local models. 0.3 is safe; 0.5 is the coding-calibrated starting point.
- *  - Anti-loop stays ON: writing 0.0 penalties would OVERRIDE resolveAgentSampling()'s global
- *    protection back off, because a per-model value always wins (src/config/model-runtime.ts).
- *    No repetition_penalty on top: stacking the multiplicative penalty with presence/frequency
- *    tends to degrade the output. */
-function defaultTuning(modelId, chosenWindow, card) {
+ *  No sampling. Every server applies the model's own published sampling to a field the request
+ *  leaves out (Splash, oMLX, LM Studio's model.yaml, Ollama's Modelfile), and a per-model value
+ *  always wins at runtime, so writing REI's guesses here overrode the model maker's recipe for
+ *  good. The user adds temperature, penalties or preserveThinking to the block only when a model
+ *  needs them (docs/local-model-configuration.md). */
+function defaultTuning(modelId, chosenWindow) {
     const n = modelId.trim().toLowerCase();
-    // The card's own recipe (scripts/model-card.js) beats the family guess below, but only for the
-    // fields it declares: generation_config.json says nothing about penalties, so the anti-loop
-    // values stay. `source` is for the preview, not the block.
-    const fromCard = {};
-    for (const key of ['temperature', 'topP', 'topK']) if (card?.[key] !== undefined) fromCard[key] = card[key];
-    const finish = (tuning) => Object.assign(tuning, fromCard);
     // The window picked at the context step must reach the block: a per-model contextWindow BEATS
     // REI_CONTEXT_WINDOW at runtime (getContextWindow), so writing the fallback here silently
     // replaced the user's 96k with 64k. `0` means "no trimming" — any number written would undo it,
     // so the key is left out. A choice above what the server reported loading is capped to it.
     const probed = PROBED_CONTEXT.get(n);
     const chosen = chosenWindow === undefined ? NaN : Number(chosenWindow);
-    const base = { id: modelId };
+    const tuning = { id: modelId };
     if (chosen === 0) { /* no trimming: omit contextWindow */ }
-    else if (chosen > 0) base.contextWindow = probed ? Math.min(chosen, probed) : chosen;
-    else base.contextWindow = probed || DEFAULT_LOCAL_CONTEXT;
-    Object.assign(base, {
-        maxTokens: 16384,
-        temperature: 0.35, topP: 0.9, topK: 40,
-        presencePenalty: 0.3, frequencyPenalty: 0.5, minP: 0.02,
-    });
-    // Qwen publishes its own sampling recipe (temp 0.6 / topP 0.95 / topK 20, presence_penalty up
-    // to 2 against quantized loops). Keep its nucleus (topP/topK) but not the chat temperature nor a
-    // high presence penalty: code has to repeat identifiers, and presence taxes every token already
-    // seen. frequencyPenalty 0.5 is the anti-loop lever for coding.
-    if (n.includes('qwen')) {
-        const qwen = { ...base, temperature: 0.35, topP: 0.95, topK: 20 };
-        // Qwen3.8's template only knows low/medium/xhigh; `high` or `minimal` are dropped silently
-        // by the backend, so the wizard's own reasoning-level choice would do nothing. Proposed, not
-        // imposed — the user sees and confirms this block. Other Qwen generations (3.6, the 8B
-        // "qwen3-8b") have their own range, so they get no map.
-        if (/qwen3\.8/.test(n)) {
-            qwen.thinkingLevelMap = {
-                none: 'none', minimal: 'low', low: 'low', medium: 'medium', high: 'xhigh', xhigh: 'xhigh',
-            };
-        }
-        return finish(qwen);
+    else if (chosen > 0) tuning.contextWindow = probed ? Math.min(chosen, probed) : chosen;
+    else tuning.contextWindow = probed || DEFAULT_LOCAL_CONTEXT;
+    tuning.maxTokens = 16384;
+    // Qwen3.8's template only knows low/medium/xhigh; `high` or `minimal` are dropped silently by
+    // the backend, so the wizard's own reasoning-level choice would do nothing. Proposed, not
+    // imposed — the user sees and confirms this block. Other Qwen generations (3.6, Qwen4, the 8B
+    // "qwen3-8b") have their own range, so they get no map.
+    if (/qwen3\.8/.test(n)) {
+        tuning.thinkingLevelMap = {
+            none: 'none', minimal: 'low', low: 'low', medium: 'medium', high: 'xhigh', xhigh: 'xhigh',
+        };
     }
-    if (n.includes('deepseek'))return finish({ ...base, temperature: 0.35, topP: 0.95, topK: 40 });
-    if (n.includes('gemma'))   return finish({ ...base, temperature: 0.4, topP: 0.95, topK: 64 });
-    return finish(base);
+    return tuning;
 }
 
 /** Mirror of `normalize()` in src/config/model-tuning.ts — lowercase, drop the org prefix
@@ -584,13 +556,13 @@ function isModelTuned(models, model) {
  * — nothing is dropped or reordered destructively. Idempotent: re-running with already-tuned models
  * yields added === 0 and a structurally-equal cfg.
  */
-function mergeReiConfig(cfg, pairs, chosenWindow, cards = new Map()) {
+function mergeReiConfig(cfg, pairs, chosenWindow) {
     const next = { ...cfg, providers: { ...(cfg.providers || {}) } };
     let added = 0;
     for (const { provider, model } of pairs) {
         const existing = next.providers[provider] || {};
         const models = Array.isArray(existing.models) ? existing.models.slice() : [];
-        if (!isModelTuned(models, model)) { models.push(defaultTuning(model, chosenWindow, cards.get(model))); added++; }
+        if (!isModelTuned(models, model)) { models.push(defaultTuning(model, chosenWindow)); added++; }
         next.providers[provider] = { ...existing, models };
     }
     return { cfg: next, added };
@@ -599,7 +571,7 @@ function mergeReiConfig(cfg, pairs, chosenWindow, cards = new Map()) {
 /**
  * Offers a tuning block in rei.config.json for each selected LOCAL model that doesn't have one.
  *
- * ASKS before writing, and shows the exact JSON first. This file is hand-tuned — sampling values are
+ * ASKS before writing, and shows the exact JSON first. This file is hand-tuned — values are
  * calibrated per model against real loop/quality behavior — so silently appending to it is the wrong
  * default: the user cannot review what changed, and a generated block sitting next to a curated one
  * is indistinguishable. Declining still prints the block so it can be pasted and edited by hand.
@@ -629,28 +601,14 @@ async function ensureReiConfig(projectPath, localModels, chosenWindow) {
         return;
     }
 
-    // One lookup per model, before the preview, so what is shown is exactly what gets written.
-    const cards = new Map();
-    const lookup = { offline: false };
-    const searching = spinner();
-    searching.start('Looking up model cards on Hugging Face');
-    for (const { model } of missing) {
-        const card = await fetchCardSampling(model, fetch, lookup);
-        if (card) cards.set(model, card);
-    }
-    searching.stop(lookup.offline
-        ? 'Hugging Face not reachable — using REI defaults'
-        : `Model cards found: ${cards.size} of ${missing.length}`);
-    const preview = missing.map(({ provider, model }) => {
-        const source = cards.get(model)?.source;
-        const from = source ? `sampling from the model card: ${source}` : 'sampling: REI defaults (no model card found)';
-        return `providers.${provider}.models[] +=  (${from})\n` +
-            JSON.stringify(defaultTuning(model, chosenWindow, cards.get(model)), null, 2);
-    }).join('\n\n');
+    const preview = missing.map(({ provider, model }) =>
+        `providers.${provider}.models[] +=\n` + JSON.stringify(defaultTuning(model, chosenWindow), null, 2),
+    ).join('\n\n');
     note(
         `${preview}\n\n` +
         `Context is the window you chose (capped to what the server reported), else ${DEFAULT_LOCAL_CONTEXT}. Your model must be\n` +
-        `LOADED with at least that window. Sampling is a starting point — tune it in the file.`,
+        `LOADED with at least that window. Sampling is left to the model's own defaults on its server;\n` +
+        `add temperature, penalties or preserveThinking to the block only if a model needs them.`,
         `Proposed tuning for ${missing.length} model(s)`,
     );
     const ok = await confirm({
@@ -662,7 +620,7 @@ async function ensureReiConfig(projectPath, localModels, chosenWindow) {
         return;
     }
 
-    const { cfg: merged, added } = mergeReiConfig(cfg, missing, chosenWindow, cards);
+    const { cfg: merged, added } = mergeReiConfig(cfg, missing, chosenWindow);
     if (added > 0) {
         try {
             fs.writeFileSync(file, JSON.stringify(merged, null, 2) + '\n', 'utf8');
