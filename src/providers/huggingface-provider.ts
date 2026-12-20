@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../chat/types.js";
+import { cloudChatTemperature } from "../config/sampling-source.js";
 import type {
   ModelProvider,
   CompletionOptions,
@@ -211,7 +212,7 @@ export class HuggingFaceProvider implements ModelProvider {
       model: modelOverride ?? this.model,
       messages,
       stream,
-      temperature: 0,
+      ...cloudChatTemperature(),
       max_tokens: this.maxTokens,
     };
     if (wantsJson) {

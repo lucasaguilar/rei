@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../chat/types.js";
+import { cloudChatTemperature } from "../config/sampling-source.js";
 import type {
   ModelProvider,
   CompletionOptions,
@@ -289,7 +290,7 @@ export class OpenRouterProvider implements ModelProvider {
         model: modelOverride ?? this.model,
         messages: messages.map(toApiMessage),
         stream,
-        temperature: 0,
+        ...cloudChatTemperature(),
       }),
       signal: controller.signal,
     }).finally(() => clearTimeout(timeout));

@@ -5,6 +5,7 @@ const KEYS = [
   "REI_AGENT_TEMPERATURE",
   "REI_AGENT_FREQUENCY_PENALTY",
   "REI_AGENT_PRESENCE_PENALTY",
+  "REI_SAMPLING_DEFAULTS",
 ] as const;
 
 describe("resolveAgentSampling", () => {
@@ -18,8 +19,17 @@ describe("resolveAgentSampling", () => {
     }
   });
 
-  it("defaults to a mild temperature + penalties (NOT greedy)", () => {
+  it("with nothing configured, leaves every knob to the model's own sampling", () => {
     for (const k of KEYS) delete process.env[k];
+    const s = resolveAgentSampling();
+    expect(s.temperature).toBeUndefined();
+    expect(s.frequencyPenalty).toBeUndefined();
+    expect(s.presencePenalty).toBeUndefined();
+  });
+
+  it("under REI_SAMPLING_DEFAULTS=rei, a mild temperature + penalties (NOT greedy)", () => {
+    for (const k of KEYS) delete process.env[k];
+    process.env.REI_SAMPLING_DEFAULTS = "rei";
     const s = resolveAgentSampling();
     expect(s.temperature).toBe(0.3);
     expect(s.frequencyPenalty).toBe(0.3);
@@ -43,7 +53,13 @@ describe("resolveAgentSampling", () => {
     expect(resolveAgentSampling().temperature).toBe(0);
   });
 
-  it("clamps out-of-range values and ignores garbage", () => {
+  it("ignores a garbage knob: the model's own value stays", () => {
+    process.env.REI_AGENT_PRESENCE_PENALTY = "abc";
+    expect(resolveAgentSampling().presencePenalty).toBeUndefined();
+  });
+
+  it("under REI_SAMPLING_DEFAULTS=rei, clamps out-of-range values and ignores garbage", () => {
+    process.env.REI_SAMPLING_DEFAULTS = "rei";
     process.env.REI_AGENT_TEMPERATURE = "5"; // > max 2
     process.env.REI_AGENT_FREQUENCY_PENALTY = "-1"; // < min 0
     process.env.REI_AGENT_PRESENCE_PENALTY = "abc"; // not a number → fallback
