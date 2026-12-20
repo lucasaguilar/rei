@@ -97,31 +97,28 @@ window and a small repository; on anything else the tools win.
 This is also why **RAG is off by default** (`REI_ENABLE_RAG`): the two solve the same problem, and
 `grep_code` needs no index, no embeddings and no re-indexing when the code changes.
 
-## Sampling has two sources when there is no per-model entry
+## Sampling: the model's own unless someone sets it
 
-| Path | Temperature / penalties | Source | Default |
-|---|---|---|---|
-| **Tools (agent)** | `REI_AGENT_TEMPERATURE / _FREQUENCY_PENALTY / _PRESENCE_PENALTY` | agnostic (`openai-tool-caller.ts`) | 0.3 |
-| **Chat / ask** | `<PREFIX>_TEMPERATURE / _FREQUENCY_PENALTY / _PRESENCE_PENALTY / _REPEAT_PENALTY` | per-provider (`openai-compatible-provider.ts`) | varies |
+REI sends no sampling field nobody configured, on every provider and on both paths. Each server
+fills what is left out with the model's own published values: Splash the family's, oMLX
+`generation_config.json`, LM Studio the model's `model.yaml`, Ollama the Modelfile, a cloud API its
+model's default. A value someone set is sent, in this order:
 
-Two gotchas, in order of how often they bite:
+| Order | Where | Reaches |
+|---|---|---|
+| 1 | the model's block in `rei.config.json` (`temperature`, `topP`, `topK`, `minP`, penalties) | chat and agent |
+| 2 | `REI_AGENT_TEMPERATURE / _FREQUENCY_PENALTY / _PRESENCE_PENALTY` | agent (tools) path |
+| 2 | `<PREFIX>_TEMPERATURE / _FREQUENCY_PENALTY / _PRESENCE_PENALTY / _REPEAT_PENALTY` | chat / ask path |
 
-- A `rei.config.json` entry for the active model **overrides both columns**. Setting `REI_AGENT_*`
-  changes nothing while that entry exists.
-- With no per-model entry, setting only `<PREFIX>_TEMPERATURE` does not change agent tool-calling —
-  that path reads `REI_AGENT_TEMPERATURE`.
+Two gotchas:
 
-### Nothing configured: the model's sampling, or REI's
-
-On `openai-compat` (Splash) and `omlx`, a field no one configured is **not sent**: both servers fill
-it with the model's own published sampling (Splash: the family's; oMLX: `generation_config.json`).
-The "Default" column above applies to every other provider — LM Studio, Ollama, MTPLX, the cloud —
-whose server-side defaults are their own, and where REI's mild temperature and penalties keep greedy
-decoding from looping.
+- A `rei.config.json` entry that sets a field **overrides both env columns** for it.
+- Setting only `<PREFIX>_TEMPERATURE` does not change agent tool-calling — that path reads
+  `REI_AGENT_TEMPERATURE`.
 
 | Var | What | Default |
 |---|---|---|
-| `REI_SAMPLING_DEFAULTS` | `model`: leave unset fields to the server on every provider; `rei`: send REI's numbers on every provider | per provider (above) |
+| `REI_SAMPLING_DEFAULTS` | `rei`: fill every unset field with REI's anti-loop numbers again — agent 0.3 with 0.3 penalties, local chat 0.6–0.7 (oMLX/openai-compat 0.7, penalties 0), cloud chat greedy 0. For a model that loops on its published sampling. | unset (the model's) |
 
 ## Budget (agnostic, overrides provider)
 

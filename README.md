@@ -266,9 +266,11 @@ rei --config       # the wizard: provider, model, endpoint, key. Re-run it whene
 
 The wizard writes `.rei/.env` — **which** model runs. `rei.config.json`, next to it, is **how** it
 runs: context window, sampling, output cap, thinking level, per model. For every local model you pick
-the wizard **offers** a starting block for that file — it shows you the values, asks, and only adds
-models that have none, so nothing you tuned by hand is ever overwritten. Those defaults are a
-starting point; tuning them is where a local model stops being a demo. That is the next section.
+the wizard **offers** a starting block for that file — the window you chose, the output cap and, for
+a family that needs it, the reasoning-level map. It shows you the block, asks, and only adds models
+that have none, so nothing you tuned by hand is ever overwritten. Sampling is not in it: REI sends
+none nobody set, so the server applies the model's own published values. Tuning a model that needs
+more is the next section.
 
 These are the `.env` keys worth knowing by hand:
 
@@ -351,8 +353,6 @@ model you actually run. This is where a local setup stops being "it works" and b
   "id": "Qwen3.8-27B-MLX-4bit",
   "contextWindow": 100000,
   "maxTokens": 12000,
-  "temperature": 0.6, "topP": 0.95, "topK": 20,
-  "presencePenalty": 1.5,
   "thinkingLevelMap": {
     "none": "none", "minimal": "low", "low": "low",
     "medium": "medium", "high": "xhigh", "xhigh": "xhigh"
@@ -365,7 +365,7 @@ model you actually run. This is where a local setup stops being "it works" and b
 | `id` | which entry applies | The id **the backend reports** (`/v1/models`), not the file on disk. Exact match wins; otherwise the org prefix is stripped. |
 | `contextWindow` | how much REI packs before compacting | **Never above what the backend serves.** Over it you get `context_length_exceeded`; under it you simply use less. Also decide it by what your machine can *prefill*: a prompt twice as long is twice the wait on every cold turn. |
 | `maxTokens` | the output cap **and** the reserve subtracted from the window | Generous is not free: it comes off the prompt budget. 8k is plenty for an answer. |
-| `temperature`, `topP`, `topK`, `*Penalty` | sampling | Start from the model card. Local models differ far more than cloud ones here. |
+| `temperature`, `topP`, `topK`, `minP`, `*Penalty` | sampling | Leave them out: the server applies the model's own. Add one only for a model that loops or drifts on its published recipe. `REI_SAMPLING_DEFAULTS=rei` brings REI's old anti-loop numbers back for every model. |
 | `thinking` | `"off"` for a model that should never reason | Blunt but effective on a model that spirals. |
 | `thinkingLevelMap` | translates REI's levels to the ones **this** model accepts | See below — this one bites. |
 | `preserveThinking` | gives the model its earlier reasoning back within a turn | `true` if the model loses its plan between tool calls and never finishes; `false` if it echoes old thoughts into loops. |

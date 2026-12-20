@@ -90,10 +90,8 @@ MODEL_PROVIDER=lmstudio
 LMSTUDIO_MODEL=<recommended agent model>      # ask + planning + agent
 LMSTUDIO_MODEL_AGENT=<recommended agent model>
 REI_CONTEXT_WINDOW=61440                         # MUST match window loaded in LM Studio (🔴 the #1 gotcha)
-REI_AGENT_TEMPERATURE=0.6                         # tool-calling path; below ~0.6 qwen-class drifts
 REI_REASONING_EFFORT_ASK=none                    # snappy ask
 REI_EDIT_MODE=direct                             # sandbox saturates local loops
-REI_PRESERVE_THINKING=false                       # re-fed reasoning loops local models
 REI_ON_DEMAND_FILE_CONTEXT_ASK=1
 REI_ON_DEMAND_FILE_CONTEXT_PLANNING=1
 REI_ON_DEMAND_FILE_CONTEXT_AGENT=1               # local: on-demand in ALL modes keeps the small window from overflowing (AGENT=0 = proactive full context, only safe on big windows)
@@ -108,7 +106,7 @@ OPENROUTER_API_KEY=<prompted>
 OPENROUTER_MODEL=<recommended cloud model>       # ask + planning + agent
 OPENROUTER_MODEL_AGENT=<recommended cloud model>
 # REI_CONTEXT_WINDOW left UNSET → auto 128000 (cloud default); never trims prematurely.
-# Agent sampling: cloud models are robust; leave REI_AGENT_TEMPERATURE default.
+# Sampling: none set → the model's own default.
 ```
 
 ### Lane C — HYBRID (local ask/planning, cloud agent)
@@ -156,18 +154,19 @@ place to bump them as models evolve.
 Full env audit lives in `docs/config-reference.md` (companion). The checks the advisor runs:
 
 ### Sampling has TWO sources (the #1 confusion — encode it as a check)
+Unset, neither source sends anything: the server applies the model's own sampling.
 - **Agent/tools path** uses `REI_AGENT_TEMPERATURE / _FREQUENCY_PENALTY / _PRESENCE_PENALTY`
-  (agnostic, default **0.3**) — `openai-tool-caller.ts:119-131`.
-- **Chat/ask path** uses `<PROVIDER>_TEMPERATURE` etc. — `openai-compatible-provider.ts:256`.
+  (agnostic) — `resolveAgentSampling` in `model-runtime.ts`.
+- **Chat/ask path** uses `<PROVIDER>_TEMPERATURE` etc. — `openai-compatible-provider.ts`.
 - 🟡 check: if `<PROVIDER>_TEMPERATURE` is set but `REI_AGENT_TEMPERATURE` is unset, warn that
-  the agent still runs at 0.3 (the provider temp does NOT reach the agent path).
+  the provider temp does NOT reach the agent path, which keeps the model's own temperature.
 
 ### Initial checks (prioritized by impact)
 | Sev | Param | Rule (local) | Why |
 |---|---|---|---|
 | 🔴 | context window | `getContextWindow()===0` (no `REI_CONTEXT_WINDOW`/`OLLAMA_NUM_CTX`) | REI sends UNTRIMMED; small-loaded model truncates silently → tool-calling breaks. The "QAT" misdiagnosis. |
-| 🟡 | `REI_AGENT_TEMPERATURE` | unset while `<PROVIDER>_TEMPERATURE` set | agent runs at default 0.3; qwen-class drifts below ~0.6 |
-| 🟡 | `REI_PRESERVE_THINKING` | `=== "true"` | re-fed reasoning echoes → repetition loops |
+| 🟡 | `REI_AGENT_TEMPERATURE` | unset while `<PROVIDER>_TEMPERATURE` set | the provider temp does not reach the agent path |
+| 🟡 | `REI_PRESERVE_THINKING` | `=== "false"` | the model loses its plan between tool calls (Qwen4: 0/5 off, 5/5 on); prefer `preserveThinking: false` on the one model that loops |
 | 🟡 | `REI_EDIT_MODE` | `=== "sandbox"` | per-edit reject loop saturates weak local models; `direct` optimal |
 | 🟡 | `REI_ON_DEMAND_FILE_CONTEXT_ASK/_PLANNING` | `=0` on local | dumps whole files → small window overflow. (NOTE: `AGENT=1` is NOT flagged — on local it's the recommended way to keep the window small; `AGENT=0` = proactive full context, only for big windows.) |
 | 🟢 | `REI_ENABLE_RAG` / `REI_SKIP_RAG` | RAG is OFF by default | no action needed on local — on-demand modes don't use the semantic index, so a lighter repo entry is the default. `REI_SKIP_RAG=true` is now redundant (harmless). Only advise `REI_ENABLE_RAG=1` when `REI_ON_DEMAND_FILE_CONTEXT_AGENT=0` (proactive agent) AND the user wants semantic file selection. Do NOT flag its absence. |
