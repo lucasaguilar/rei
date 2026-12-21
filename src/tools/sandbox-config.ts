@@ -1,5 +1,6 @@
 import * as os from "node:os";
 import * as path from "node:path";
+import { currentScratchDir } from "./scratch-dir.js";
 
 /**
  * Static allow-list of commands the REI sandbox permits by default. Commands not in
@@ -101,9 +102,12 @@ export function getExtraAllowedDirs(): string[] {
  * entries from REI_ALLOWED_DIRS. Used by resolveCdTarget, writeRedirectFile, and the rm guard.
  */
 export function getAllowedDirs(workspaceRoot: string): string[] {
+  const scratch = currentScratchDir();
   return [
     path.normalize(workspaceRoot),
     path.normalize(path.join(os.homedir(), ".rei")),
     ...getExtraAllowedDirs(),
+    // The session's scratch directory, once announced: experiments go there, not into the repo.
+    ...(scratch ? [path.normalize(scratch)] : []),
   ];
 }

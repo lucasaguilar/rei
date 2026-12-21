@@ -82,6 +82,7 @@ import {
   withTurnSpanStream,
   startStepSpan,
 } from "../telemetry/spans.js";
+import { scratchDirPromptSection } from "../tools/scratch-dir.js";
 
 /** The parts of a turn's result that decide whether it succeeded — not the text, which can mislead. */
 export interface TurnOutcomeSummary {
@@ -745,6 +746,7 @@ export class Agent {
           `errors. For dynamic projects (Python/JS) also run the project's tests/linters ` +
           `(e.g. \`npm test\`, \`pytest\`, \`mypy\`) when your change affects behavior.`;
       }
+      systemContent += scratchDirPromptSection();
     }
 
     this.setSystemMessage(session, systemContent);

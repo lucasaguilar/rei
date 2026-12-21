@@ -18,9 +18,11 @@
 
 import * as path from "node:path";
 import { getExtraAllowedDirs } from "../../tools/sandbox-config.js";
+import { currentScratchDir } from "../../tools/scratch-dir.js";
 
 /**
- * The roots REI may write into at all: the workspace, plus whatever `REI_ALLOWED_DIRS` adds.
+ * The roots REI may write into at all: the workspace, whatever `REI_ALLOWED_DIRS` adds, and the
+ * session's scratch directory.
  *
  * Deliberately NOT `getAllowedDirs()` from sandbox-config, which also includes `~/.rei`: that
  * directory holds the global `.env` with the API keys and the launcher scripts that run on the next
@@ -28,7 +30,13 @@ import { getExtraAllowedDirs } from "../../tools/sandbox-config.js";
  * Someone who wants that says so with REI_ALLOWED_DIRS.
  */
 function isInsideAllowedRoots(abs: string, workspacePath: string): boolean {
-  const roots = [path.resolve(workspacePath), ...getExtraAllowedDirs().map((d) => path.resolve(d))];
+  const scratch = currentScratchDir();
+  const roots = [
+    path.resolve(workspacePath),
+    ...getExtraAllowedDirs().map((d) => path.resolve(d)),
+    // The session's scratch directory: a reproduction script belongs there, not in the diff.
+    ...(scratch ? [path.resolve(scratch)] : []),
+  ];
   return roots.some((root) => abs === root || abs.startsWith(root + path.sep));
 }
 

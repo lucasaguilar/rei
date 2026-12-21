@@ -224,6 +224,7 @@ carrying them will start taking effect.)
 | CLI `--continue` / `-c` | resume the most recent session | — |
 | CLI `--force` | steal a session lock held by another/stale instance | — |
 | CLI `--version` | version plus the build's commit and date (`rei 0.1.0 (ed95a6a, 2026-09-19 12:40)`); `+dirty` marks a build made with uncommitted edits. Stamped by scripts/write-build-info.js on every build — the answer to "which build is this machine running?" | — |
+| `REI_SCRATCH_DIR` | `off` removes the agent's scratch directory. By default each session gets one under the system temp dir (`rei-scratch-*`), announced in the prompt: commands may `cd` into it and the agent may write there, so reproduction scripts and throwaway builds stay out of the repository. It is deleted when the session ends | on |
 | `REI_WEB_TOOLS` | `false` removes the internet tools (`web_search`, `weather`) from every turn, and refuses them if the model calls one by name. For work that must stay offline, such as a benchmark: with them, the agent can look up a public task's upstream fix | `true` |
 | `REI_SUBAGENT_ENABLED` | expose the `delegate` tool (isolated-context sub-agents) — opt-in | `false` |
 | `REI_SUBAGENT_MODEL` | worker model for `delegate` sub-agents (e.g. a fast reliable executor like ornith) | same as agent model |
