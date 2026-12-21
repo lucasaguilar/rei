@@ -212,7 +212,7 @@ carrying them will start taking effect.)
 
 | Var | What | Default |
 |---|---|---|
-| `REI_MAX_TURNS` | agent loop turn cap | 12 |
+| `REI_MAX_TURNS` | agent loop turn cap | 50 |
 | `REI_EDIT_MODE` | `direct` vs `sandbox` | direct |
 | `REI_TDD_MODE` | append `&& npm test` to final verify | false |
 | `REI_PRESERVE_THINKING` | re-feed the model's reasoning within a turn (`false` for a model that echoes it into loops; per model: `preserveThinking`) | true |
