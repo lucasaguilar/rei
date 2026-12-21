@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyVirtualBatch, formatVirtualBatchResult } from "./compile-check-factory.js";
-import { resolveVerifyCommand } from "./compile-check-core.js";
+import { resolveVerifyCommand, verifyToolMissing } from "./compile-check-core.js";
 
 /**
  * REI's whole claim is that it does not take the model's word: it runs the project's own verify
@@ -101,4 +101,33 @@ describe("a toolchain that is not installed", () => {
     const r = await applyVirtualBatch(ws, []);
     expect(formatVirtualBatchResult(ws, r)).toMatch(/rei-no-such-tool-xyz/);
   }, 60_000);
+});
+
+/**
+ * `python3 -m mypy .` is what REI picks for a project whose setup.cfg declares `[mypy]` (Sphinx
+ * does). Where mypy is not installed, Python does not say "command not found": it prints
+ * `<interpreter>: No module named mypy` and exits 1. That read as "your combined changes do NOT
+ * compile", so on SWE-bench REI sent 20 of the 25 Sphinx tasks back to fix an error that did not
+ * exist, after the model had finished.
+ */
+describe("a Python module run with -m that is not installed", () => {
+  it("is reported as NOT RUN, not as a failure", async () => {
+    write("requirements.txt", "flask\n");
+    process.env.REI_SANDBOX_VERIFY_COMMAND = "python3 -m rei_no_such_module_xyz .";
+    const r = await applyVirtualBatch(ws, []);
+    expect(r.verifyRan).toBe(false);
+    expect(r.success).toBe(true);
+  }, 60_000);
+
+  it("recognises the interpreter's own message", () => {
+    expect(verifyToolMissing(1, "/opt/miniconda3/envs/testbed/bin/python3: No module named mypy\n")).toBe(true);
+  });
+
+  it("still fails code that imports a module that does not exist", () => {
+    // The user's own import error: quoted name, a traceback, no interpreter prefix. A real failure.
+    const traceback =
+      'Traceback (most recent call last):\n  File "app.py", line 1, in <module>\n' +
+      "    import nosuchlib\nModuleNotFoundError: No module named 'nosuchlib'\n";
+    expect(verifyToolMissing(1, traceback)).toBe(false);
+  });
 });
