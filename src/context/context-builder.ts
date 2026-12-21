@@ -8,6 +8,7 @@ import {
 import { selectRelevantFiles } from "../workspace/file-selector.js";
 import {
   readFilePreview,
+  readWholeFileIfFits,
   PREVIEW_MAX_CHARS_AGENT,
   PREVIEW_MAX_CHARS_DEFAULT,
   PREVIEW_MAX_CHARS_FULL,
@@ -23,7 +24,7 @@ import {
   buildRepoSummary,
 } from "./helpers/context-builder.helpers.js";
 import { smartCompress } from "../chat/helpers/chat.helpers.js";
-import { extractExplicitPathHints } from "../workspace/file-selector.js";
+import { extractExplicitPathHints, resolveNamedFiles } from "../workspace/file-selector.js";
 import {
   ENABLE_SEMANTIC_RAG_SEARCH,
   MAX_RELEVANT_FILES_AGENT,
@@ -150,18 +151,11 @@ export async function buildTurnContext(params: {
   const topRankedPaths = new Set(topRanked.map((f) => f.path.toLowerCase()));
   const forcedEntries: Array<{ path: string; score: number }> = [];
 
-  if (explicitPathHints.length > 0) {
-    for (const file of files) {
-      const filePathLower = file.path.toLowerCase();
-      const isHinted = explicitPathHints.some(
-        (hint) =>
-          filePathLower === hint ||
-          filePathLower.endsWith(hint) ||
-          hint.endsWith(filePathLower),
-      );
-      if (isHinted && !topRankedPaths.has(filePathLower)) {
-        forcedEntries.push({ path: file.path, score: 999 });
-      }
+  const namedFiles = resolveNamedFiles(files, explicitPathHints);
+  for (const file of files) {
+    const filePathLower = file.path.toLowerCase();
+    if (namedFiles.has(filePathLower) && !topRankedPaths.has(filePathLower)) {
+      forcedEntries.push({ path: file.path, score: 999 });
     }
   }
 
@@ -170,15 +164,8 @@ export async function buildTurnContext(params: {
   const relevantFiles = (
     await Promise.all(
       mergedPaths.map(async (f) => {
-        // Always include full content for explicitly mentioned files
-        const isExplicitMention = explicitPathHints.some((hint) => {
-          const filePathLower = f.path.toLowerCase();
-          return (
-            filePathLower === hint ||
-            filePathLower.endsWith(hint) ||
-            hint.endsWith(filePathLower)
-          );
-        });
+        // A named file goes in whole when it fits (see below); other matches only off on-demand.
+        const isExplicitMention = namedFiles.has(f.path.toLowerCase());
 
         const filePathLower = f.path.toLowerCase();
 
@@ -204,11 +191,12 @@ export async function buildTurnContext(params: {
           }
         }
 
-        const preview = await readFilePreview(
-          path.join(workspacePath, f.path),
-          isExplicitMention ? PREVIEW_MAX_CHARS_FULL : PREVIEW_MAX_CHARS_AGENT,
-          !isExplicitMention,
-        );
+        // A named file goes whole or not at all: its cut head read as "the file" (see
+        // readWholeFileIfFits). Unnamed matches stay short previews, only where on-demand is off.
+        const preview = isExplicitMention
+          ? await readWholeFileIfFits(path.join(workspacePath, f.path), PREVIEW_MAX_CHARS_FULL)
+          : await readFilePreview(path.join(workspacePath, f.path), PREVIEW_MAX_CHARS_AGENT, true);
+        if (preview === null) return null;
         return {
           path: f.path,
           score: f.score,

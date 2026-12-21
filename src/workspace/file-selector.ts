@@ -87,6 +87,24 @@ export function extractExplicitPathHints(input: string): string[] {
   return matches.map((m) => m.toLowerCase());
 }
 
+/**
+ * The files a task names, as lowercase paths. A hint counts only when it points at exactly one file,
+ * matched on whole path segments: "index.rst" in a Sphinx issue matched every index.rst in the repo,
+ * and all of them were attached as "the files this task is about". An ambiguous name attaches nothing;
+ * the model finds the right one with its tools. A repository URL still resolves, since it ends with
+ * the file's full path.
+ */
+export function resolveNamedFiles(files: FileMeta[], hints: string[]): Set<string> {
+  const named = new Set<string>();
+  for (const hint of hints) {
+    const hits = files
+      .map((f) => f.path.toLowerCase())
+      .filter((p) => p === hint || p.endsWith(`/${hint}`) || hint.endsWith(`/${p}`));
+    if (hits.length === 1) named.add(hits[0]);
+  }
+  return named;
+}
+
 function scoreFile(
   file: FileMeta,
   keywords: string[],

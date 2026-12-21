@@ -162,7 +162,7 @@ export function buildTurnUserMessage(params: {
   if (context.relevantFiles.length > 0) {
     lines.push(``);
     lines.push(
-      `The following files are ALREADY included in this message. Do NOT request them via <request_files> tags:`,
+      `The following files are already included in this message:`,
     );
     for (const file of context.relevantFiles) {
       lines.push(`  - ${file.path}`);
