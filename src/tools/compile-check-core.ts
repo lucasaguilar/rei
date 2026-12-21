@@ -114,11 +114,17 @@ export const NO_VERIFY_COMMAND = "echo ok";
  * A shell reports a missing binary as exit 127 plus "command not found"; reporting that as a failing
  * type-check is the same lie as the silent green it replaced, pointing the other way — it did not
  * run. The caller turns this into `verifyRan: false` and says which command was missing.
+ *
+ * `python3 -m mypy` without mypy installed is the same absence in Python's words: the interpreter
+ * prints `<path>/python3: No module named mypy` and exits 1. The interpreter prefix and the unquoted
+ * name tell it apart from the user's own broken import (`ModuleNotFoundError: No module named 'x'`),
+ * which is a real failure and must stay one.
  */
 export function verifyToolMissing(exitCode: number, output: string): boolean {
   return (
     exitCode === 127 ||
-    /command not found|: not found|is not recognized as an internal/i.test(output)
+    /command not found|: not found|is not recognized as an internal/i.test(output) ||
+    /^\S*python[\d.]*(?:\.exe)?: No module named [\w.]+\s*$/im.test(output)
   );
 }
 
