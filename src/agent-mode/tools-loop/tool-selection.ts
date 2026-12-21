@@ -11,7 +11,7 @@ import {
   mcpToolsToDefinitions,
 } from "../../contracts/tool-definitions.js";
 import type { SkillMode } from "../../skills/skill-loader.js";
-import { subAgentsEnabled } from "../../config/model-runtime.js";
+import { subAgentsEnabled, webToolsEnabled } from "../../config/model-runtime.js";
 import {
   searchMcpTools,
   buildSearchToolsDef,
@@ -57,13 +57,18 @@ export interface ToolSelection {
  * sent in full. Skills ride as a `use_skill` catalog (name+description only). Returns `buildTools`
  * plus the mutable `activeMcp` set so the loop's search_tools handler can grow it by reference.
  */
+/** The built-in internet tools, unless REI_WEB_TOOLS=false keeps the turn offline. */
+function webTools(): ToolDefinition[] {
+  return webToolsEnabled() ? [WEB_SEARCH_TOOL, WEATHER_TOOL] : [];
+}
+
 /**
  * Every tool name a turn in `mode` can be offered on the CLI/server surface — what a persona's
  * `tools` is narrowed AGAINST (docs/persona-spec.md). The same sources buildTools draws from.
  */
 export function surfaceToolNames(mode: SkillMode, mcpRegistry?: McpRegistry): string[] {
   const mcp = mcpRegistry ? mcpToolsToDefinitions(mcpRegistry.getAvailableTools()) : [];
-  return [...toolsForMode(mode), WEB_SEARCH_TOOL, WEATHER_TOOL, ASK_USER_TOOL, ...mcp].map(
+  return [...toolsForMode(mode), ...webTools(), ASK_USER_TOOL, ...mcp].map(
     (t) => t.function.name,
   );
 }
@@ -150,7 +155,7 @@ export function setupToolSelection(params: {
     const mcp = mcpToolsToDefinitions(allMcpTools.filter((t) => activeMcp.has(t.name)));
     // Expose the built-in web_search + weather tools on the native path too (explicit-trigger
     // only) — otherwise a "search the web" request had no REI tool to call.
-    const tools = [...baseTools, WEB_SEARCH_TOOL, WEATHER_TOOL, ASK_USER_TOOL, ...mcp];
+    const tools = [...baseTools, ...webTools(), ASK_USER_TOOL, ...mcp];
     // `delegate` only at the orchestrator level (allowSubAgents=depth 0) AND when opt-in enabled.
     if (allowSubAgents && subAgentsEnabled()) tools.push(DELEGATE_TOOL);
     if (searchToolsDef) tools.push(searchToolsDef);

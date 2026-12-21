@@ -132,6 +132,13 @@ export function subAgentsEnabled(): boolean {
   return process.env.REI_SUBAGENT_ENABLED === "true";
 }
 
+/** Whether the built-in internet tools (`web_search`, `weather`) are offered and run. Default ON.
+ *  REI_WEB_TOOLS=false is for work that must stay offline: on SWE-bench the agent searched the
+ *  web for each task's upstream fix, and the score measured copying, not fixing. */
+export function webToolsEnabled(): boolean {
+  return process.env.REI_WEB_TOOLS !== "false";
+}
+
 /** Whether `/runplan` executes each stage in an isolated sub-agent instead of the main session.
  *  Default ON: a plan stage is already the self-contained unit delegation wants, and running the
  *  whole plan in one session makes the last stage reason through every earlier stage's exploration.
