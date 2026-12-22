@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { ensureReiDirIgnored } from "../workspace/rei-dir.js";
+import { excerpt, rotateIfNeeded } from "./log-rotation.js";
 
 export interface LogEntry {
   timestamp: string;
@@ -75,7 +76,9 @@ export class AgentLogger {
         phase,
         data,
       };
-      fs.appendFileSync(this.logFilePath, JSON.stringify(entry) + "\n");
+      const line = JSON.stringify(entry) + "\n";
+      rotateIfNeeded(this.logFilePath, Buffer.byteLength(line));
+      fs.appendFileSync(this.logFilePath, line);
     } catch (e) {
       // Best effort logging, don't crash the agent if fs fails
     }
@@ -236,7 +239,16 @@ export class AgentLogger {
     this.persistLogEntry("ERROR", { message, stack });
   }
 
+  /** The output is stored as an excerpt: the model already got it, and storing it whole is what
+   *  took this log to 750 MB. Its real size is kept so the analysis still knows how big it was. */
   public logCommandExecution(command: string, result: any) {
-    this.persistLogEntry("COMMAND_EXECUTED", { command, ...result });
+    const stdout = result?.stdout;
+    const stderr = result?.stderr;
+    this.persistLogEntry("COMMAND_EXECUTED", {
+      command,
+      ...result,
+      ...(typeof stdout === "string" ? { stdout: excerpt(stdout), stdoutChars: stdout.length } : {}),
+      ...(typeof stderr === "string" ? { stderr: excerpt(stderr), stderrChars: stderr.length } : {}),
+    });
   }
 }
