@@ -5,6 +5,7 @@ import * as os from "node:os";
 import { withToolSpan } from "../telemetry/spans.js";
 import { DENIED_KEYWORDS, getAllowedCommands, getAllowedDirs } from "./sandbox-config.js";
 import { maskSecrets } from "./secret-masking.js";
+import { CHANGED_FILES_ENV } from "./changed-files.js";
 
 export interface CommandResult {
   stdout: string;
@@ -353,6 +354,18 @@ function splitAroundHeredoc(
   );
 }
 
+/**
+ * The environment of every command the model runs. REI_CHANGED_FILES is the list REI hands its own
+ * final verify, and the syntax checks trust it over git: inherited by the model's commands (left in
+ * the user's shell, or set by a parent REI) it would silently narrow the model's verify to whatever
+ * it names, or to nothing.
+ */
+function childEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, FORCE_COLOR: "0" };
+  delete env[CHANGED_FILES_ENV];
+  return env;
+}
+
 /** Spawns a single validated command (no operators/redirects) in the given cwd.
  *  `stdinInput` feeds a heredoc body to the child; without it stdin stays /dev/null. */
 function runSpawn(
@@ -369,7 +382,7 @@ function runSpawn(
       // bare `python3`/`cat` — gets immediate EOF instead of blocking the turn forever waiting for
       // input. A heredoc is the one case with real input to deliver, so it gets a pipe.
       stdio: [stdinInput === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-      env: { ...process.env, FORCE_COLOR: "0" },
+      env: childEnv(),
     });
     if (stdinInput !== undefined) {
       child.stdin!.on("error", () => {}); // child exited before reading — EPIPE is not our problem
@@ -683,7 +696,7 @@ async function runPipeline(
         // Only the FIRST stage's stdin is closed (/dev/null) so it can't block on input; the rest
         // receive their stdin from the previous stage's piped stdout.
         stdio: [i === 0 ? "ignore" : "pipe", "pipe", "pipe"],
-        env: { ...process.env, FORCE_COLOR: "0" },
+        env: childEnv(),
       }),
     );
 

@@ -248,6 +248,7 @@ carrying them will start taking effect.)
 | `REI_ALLOWED_DIRS` | extra dirs outside the workspace, for `rm`, shell redirects, `save_tool_output` **and the file-writing tools**. Without it REI writes only inside the workspace it was opened in, in every mode | — |
 | `REI_ALLOWED_COMMANDS` | extra allowed commands | — |
 | `REI_SANDBOX_VERIFY_COMMAND` | override verify command | auto by project |
+| `REI_CHANGED_FILES` | internal: set by REI for the final verify (files changed vs HEAD, one per line); do not set it yourself | set by REI |
 | `REI_CONFIRM_DESTRUCTIVE` | confirm before destructive commands (rm / git reset --hard / clean / checkout --) — interactive CLI only | `true` |
 | `REI_CONFIRM_GIT_MUTANT` | confirm before state-mutating git commands (commit / push / merge / rebase) — interactive CLI only | `true` |
 | `REI_CONFIRM_MCP` | confirm before MCP tool calls that may change data (server annotations first, verb in the tool name otherwise); without a frontend the call is refused. In the CLI, answering `a` (always) runs the call and stops asking for that tool until the session ends. To trust one server instead of turning the gate off, list its tools in that server's `autoApprove` in `rei.config.json` (`["*"]` = all of them). A server's `preload` (same format) names tools offered from a session's first turn when REI is in `search_tools` mode; in that mode a session keeps the tools it opened with and adds what the model searches, so the tools array stays stable between turns and a local backend keeps its prompt cache | `true` |
@@ -297,6 +298,7 @@ entry is heavy (embeds every file + pulls `sharp`) and it's unused in on-demand 
 modes; set `=1` only for proactive agent that wants semantic file selection. Legacy
 `REI_SKIP_RAG` still forces it OFF and takes precedence). The flat repo map is generated
 regardless; a manual `/index` still builds it on demand. ·
+`REI_LOG_MAX_MB` (size at which `.rei/logs/agent-flow.jsonl` is moved aside to `agent-flow.1.jsonl`; two older files are kept, so the logs take at most about three times this. Command output is stored as its first and last 2 KB. Default `20`; `0` = never rotate) ·
 `REI_EMBEDDER_PROVIDER/_MODEL/_BASE_URL/_API_KEY` · `REI_TOOL_RAG` (`false` = always send every MCP tool, never `search_tools`) · `REI_MCP_DESCRIBE_IMAGES` (an image an MCP tool returns — e.g. a screenshot — is saved to a temp file and named in the result; with a vision model configured (`REI_VISION_MODEL`) its description is added too. `false` = save and name it only; default on) · `REI_MCP_TOOLS_MAX_PCT` (share of the model's context window, in percent, the MCP tool schemas may take before REI switches to `search_tools`; default `10`. With an unknown window it falls back to more than 25 tools) · `REI_DOC_VERIFY` ·
 `REI_WORKSPACE_PATH` · `ALLOWED_WORKSPACES` · `REI_SERVER_PORT` ·
 `REI_SERVER_HOST` (interface the HTTP server binds; default `127.0.0.1` — loopback, because the
