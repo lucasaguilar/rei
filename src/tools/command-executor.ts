@@ -302,7 +302,7 @@ function expandEnvVars(text: string): string {
  */
 function extractHeredoc(
   commandLine: string,
-): { command: string; body: string; expand: boolean; rest: string } | null {
+): { command: string; before: string; trailing: string; body: string; expand: boolean; rest: string } | null {
   const m = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(commandLine);
   if (!m) return null;
 
@@ -322,12 +322,36 @@ function extractHeredoc(
   const bodyLines = dash ? lines.slice(0, endIndex).map((l) => l.replace(/^\t+/, "")) : lines.slice(0, endIndex);
   return {
     command: `${before} ${trailing}`.trim(),
+    before,
+    trailing,
     body: bodyLines.join("\n") + "\n",
     expand: quote === "",
     // Everything after the terminator line is ordinary follow-up work (`wc -l out.txt`). Dropping
     // it silently would make the model believe a step ran when it never did.
     rest: lines.slice(endIndex + 1).join("\n").trim(),
   };
+}
+
+/**
+ * The `;`-separated statements of the heredoc's own line, with the body as stdin of the ONE that
+ * held the `<<`.
+ *
+ * Splitting only `heredoc.command` as a whole is what ran `cmd >/dev/null 2>&1; python3 - <<'EOF'`
+ * as a single command: `2>&1;` became a redirect to a file named `&1;`, the python went to `cmd` as
+ * arguments, and the script never ran. A marker stands where `<<` was, so the split (which already
+ * respects quotes) says which statement it belongs to — including a `; next` after the delimiter.
+ */
+function splitAroundHeredoc(
+  before: string,
+  trailing: string,
+  stdin: string,
+): { text: string; stdin?: string }[] {
+  const MARK = "\u0000REI_HEREDOC\u0000";
+  return splitOnSemicolon(`${before} ${MARK} ${trailing}`).map((text) =>
+    text.includes(MARK)
+      ? { text: text.replace(MARK, "").trim(), stdin }
+      : { text },
+  );
 }
 
 /**
@@ -920,10 +944,11 @@ async function executeCommandImpl(
   const heredoc = extractHeredoc(commandLine.trim());
   const statements: { text: string; stdin?: string }[] = heredoc
     ? [
-        {
-          text: heredoc.command,
-          stdin: heredoc.expand ? expandEnvVars(heredoc.body) : heredoc.body,
-        },
+        ...splitAroundHeredoc(
+          heredoc.before,
+          heredoc.trailing,
+          heredoc.expand ? expandEnvVars(heredoc.body) : heredoc.body,
+        ),
         // Lines after the terminator are separate statements (a heredoc ends at its own line, so a
         // newline is the separator there — unlike the single-line `;` case).
         ...heredoc.rest
