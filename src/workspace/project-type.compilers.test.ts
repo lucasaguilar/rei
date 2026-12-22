@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detectProjectType } from "./project-type.js";
+import { JAVASCRIPT_CHANGED_FILES_CHECK, PYTHON_CHANGED_FILES_CHECK } from "./changed-files-check.js";
 import { getSourceFileExtensions } from "../language/language-capabilities.js";
 import { getAllowedCommands } from "../tools/sandbox-config.js";
 
@@ -36,7 +37,7 @@ describe("Python — a syntax check, upgraded to a type check when the project c
     write("package.json", '{"name":"Django","scripts":{"test":"grunt test"}}');
     write("django/__init__.py", "");
     expect(detect().type).toBe("python");
-    expect(detect().verifyCommand).toContain("py_compile");
+    expect(detect().verifyCommand).toBe(PYTHON_CHANGED_FILES_CHECK);
   });
 
   it("the same with pyproject.toml as the manifest", () => {
@@ -52,11 +53,11 @@ describe("Python — a syntax check, upgraded to a type check when the project c
     expect(detect().type).toBe("javascript");
   });
 
-  it("uses py_compile when nothing is configured (syntax only, and that is the honest claim)", () => {
+  it("uses the changed-files syntax check when nothing is configured (syntax only, the honest claim)", () => {
     write("requirements.txt", "flask\n");
     write("app.py", "print(1)\n");
     expect(detect().type).toBe("python");
-    expect(detect().verifyCommand).toContain("py_compile");
+    expect(detect().verifyCommand).toBe(PYTHON_CHANGED_FILES_CHECK);
   });
 
   it("uses mypy when mypy.ini declares it", () => {
@@ -133,7 +134,7 @@ describe("JavaScript with a jsconfig.json", () => {
   it("falls back to the syntax check with no jsconfig", () => {
     write("package.json", '{"name":"x"}');
     expect(detect().type).toBe("javascript");
-    expect(detect().verifyCommand).toContain("node --check");
+    expect(detect().verifyCommand).toBe(JAVASCRIPT_CHANGED_FILES_CHECK);
   });
 });
 
