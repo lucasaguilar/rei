@@ -248,6 +248,7 @@ carrying them will start taking effect.)
 | `REI_ALLOWED_DIRS` | extra dirs outside the workspace, for `rm`, shell redirects, `save_tool_output` **and the file-writing tools**. Without it REI writes only inside the workspace it was opened in, in every mode | — |
 | `REI_ALLOWED_COMMANDS` | extra allowed commands | — |
 | `REI_SANDBOX_VERIFY_COMMAND` | override verify command | auto by project |
+| `REI_CHANGED_FILES` | internal: set by REI for the final verify (files changed vs HEAD, one per line); do not set it yourself | set by REI |
 | `REI_CONFIRM_DESTRUCTIVE` | confirm before destructive commands (rm / git reset --hard / clean / checkout --) — interactive CLI only | `true` |
 | `REI_CONFIRM_GIT_MUTANT` | confirm before state-mutating git commands (commit / push / merge / rebase) — interactive CLI only | `true` |
 | `REI_CONFIRM_MCP` | confirm before MCP tool calls that may change data (server annotations first, verb in the tool name otherwise); without a frontend the call is refused. In the CLI, answering `a` (always) runs the call and stops asking for that tool until the session ends. To trust one server instead of turning the gate off, list its tools in that server's `autoApprove` in `rei.config.json` (`["*"]` = all of them). A server's `preload` (same format) names tools offered from a session's first turn when REI is in `search_tools` mode; in that mode a session keeps the tools it opened with and adds what the model searches, so the tools array stays stable between turns and a local backend keeps its prompt cache | `true` |
