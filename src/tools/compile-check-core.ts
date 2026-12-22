@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { AgentSREdit } from "../contracts/agent-interaction.types.js";
 import { applyFileEdits } from "./search-replace.js";
 import { detectProjectType } from "../workspace/project-type.js";
+import { CHANGED_FILES_ENV } from "./changed-files.js";
 
 const execAsync = promisify(exec);
 
@@ -188,13 +189,17 @@ export async function withSandboxWorkspace<T>(
 export async function runVerifyCommand(
   cwd: string,
   command: string,
+  extraEnv: Record<string, string> = {},
 ): Promise<VerifyCommandResult> {
   try {
     const { stdout, stderr } = await execAsync(command, {
       cwd,
       maxBuffer: 1024 * 1024 * 6,
+      // An inherited REI_CHANGED_FILES would stand in for git when REI computed none (no repo).
       env: {
         ...process.env,
+        [CHANGED_FILES_ENV]: undefined,
+        ...extraEnv,
         FORCE_COLOR: "0",
       },
     });

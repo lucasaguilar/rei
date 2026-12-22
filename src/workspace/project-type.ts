@@ -1,5 +1,10 @@
 import * as fs from "fs";
 import * as path from "path";
+import {
+  JAVASCRIPT_CHANGED_FILES_CHECK,
+  PHP_CHANGED_FILES_CHECK,
+  PYTHON_CHANGED_FILES_CHECK,
+} from "./changed-files-check.js";
 
 export type ProjectType =
   | "angular"
@@ -130,16 +135,14 @@ export function detectProjectType(workspacePath: string): ProjectDetection {
         isEmpty: false,
       };
     }
-    // Plain JavaScript has no type checker, so this is a SYNTAX check over the files that exist —
-    // which is the strongest honest claim available for the language.
+    // Plain JavaScript has no type checker, so this is a SYNTAX check over the files the agent
+    // changed — the strongest honest claim available for the language (see changed-files-check.ts).
     //
     // It replaces `node --check index.js 2>/dev/null || echo ok`, which checked one hard-coded file
     // that usually was not there, swallowed the error, and printed "ok". A project with a syntax
     // error verified green. A verify command that cannot fail is worse than none: the agent takes
     // the pass as proof and stops looking.
-    command =
-      "find . -name '*.js' -not -path './node_modules/*' -not -path './.rei/*' " +
-      "-not -path './dist/*' | head -50 | xargs -I{} node --check {}";
+    command = JAVASCRIPT_CHANGED_FILES_CHECK;
   } else if (
     has("Directory.Build.props") ||
     hasExt(".csproj") ||
@@ -169,8 +172,7 @@ export function detectProjectType(workspacePath: string): ProjectDetection {
     if (declaresMypy) command = "python3 -m mypy .";
     else if (declaresPyright) command = "pyright --outputjson";
     else
-      command =
-        "python3 -m py_compile $(find . -name '*.py' -not -path './.rei/*' | head -20) && echo ok";
+      command = PYTHON_CHANGED_FILES_CHECK;
   } else if (has("go.mod") || hasExt(".go")) {
     type = "go";
     command = "go build ./...";
@@ -179,8 +181,7 @@ export function detectProjectType(workspacePath: string): ProjectDetection {
     command = "cargo check";
   } else if (has("composer.json") || hasExt(".php")) {
     type = "php";
-    command =
-      "php -l $(find . -name '*.php' -not -path './.rei/*' | head -20) && echo ok";
+    command = PHP_CHANGED_FILES_CHECK;
   } else if (has("Package.swift")) {
     type = "swift";
     // SwiftPM builds the whole package and fails on a type error. An .xcodeproj deliberately gets

@@ -37,7 +37,7 @@ describe("buildProjectProfile", () => {
     fs.writeFileSync(path.join(dir, "pyproject.toml"), "");
     const p = buildProjectProfile(dir);
     expect(p).toContain("python");
-    expect(p).toContain("py_compile");
+    expect(p).toContain("python3 - <<'PY'");
   });
 
   it("includes curated rules files (AGENTS.md, .rei/rules.md)", () => {

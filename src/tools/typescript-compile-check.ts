@@ -13,6 +13,7 @@ import {
   type GenericDiagnostic,
 } from "./compile-check-core.js";
 import { TypeScriptCompileAdapter } from "./adapters/typescript-compile-adapter.js";
+import { changedFilesEnv } from "./changed-files.js";
 
 export { shouldCopyToSandbox } from "./compile-check-core.js";
 
@@ -123,7 +124,9 @@ export async function applyVirtualBatch(
       };
     }
 
-    const verify = await runVerifyCommand(sandboxPath, command);
+    // Listed from the REAL workspace: the copy has no .git (see changed-files.ts).
+    const env = await changedFilesEnv(workspacePath, edits);
+    const verify = await runVerifyCommand(sandboxPath, command, env);
     const output = `${verify.stdout}\n${verify.stderr}`;
     // A missing toolchain is an absence of verification, not a failed one.
     if (verifyToolMissing(verify.exitCode, output)) {
