@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, rmSync, readFileSync } from "fs";
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { executeCommand } from "./command-executor.js";
@@ -97,5 +97,58 @@ describe("heredoc", () => {
   it("an unterminated heredoc is not treated as one", async () => {
     const r = await run(`echo cerrado`);
     expect(r.stdout.trim()).toBe("cerrado");
+  });
+});
+
+/**
+ * A `;` BEFORE the heredoc was not a separator. Everything ahead of `<<` ran as ONE command, so in
+ * the bench run of sphinx-8056
+ *   `cd /testbed && python3 _repro3.py >/dev/null 2>&1; timeout 60 python3 - <<'EOF' … EOF`
+ * read `2>&1;` as "stderr to a file named `&1;`" — the file landed in the agent's diff — and passed
+ * `timeout 60 python3 -` to the first python as arguments. The script never ran. With `echo a;`
+ * ahead of it the line even exited 0, printing `a; python3 -`: a silent no-op the model reads as done.
+ */
+describe("a ';' before the heredoc separates statements", () => {
+  it("runs both statements, and the heredoc feeds the second", async () => {
+    const r = await run(`echo first; python3 - <<'EOF'\nprint("from the heredoc")\nEOF`);
+    expect(r.stdout).toBe("first\nfrom the heredoc");
+  });
+
+  it("the shape from the bench: a redirect then ';' creates no file named '&1;'", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rei-hd-semi-"));
+    try {
+      const r = await executeCommand(`ls >/dev/null 2>&1; python3 - <<'EOF'\nprint("ran")\nEOF`, dir);
+      expect(readdirSync(dir)).toEqual([]);
+      expect(r.stdout.trim()).toBe("ran");
+      expect(r.exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("carries a cd from the first statement into the heredoc's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rei-hd-cd-"));
+    try {
+      await executeCommand(`mkdir sub`, dir);
+      const r = await executeCommand(`cd sub; python3 - <<'EOF'\nimport os\nprint(os.path.basename(os.getcwd()))\nEOF`, dir);
+      expect(r.stdout.trim().split("\n").pop()).toBe("sub");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a ';' after the delimiter on the same line is a separator too", async () => {
+    const r = await run(`python3 - <<'EOF'; echo after\nprint("body")\nEOF`);
+    expect(r.stdout).toBe("body\nafter");
+  });
+
+  it("keeps the spacing inside quotes of the statement that holds the heredoc", async () => {
+    const r = await run(`echo x; python3 - "a  b" <<'EOF'\nimport sys\nprint(repr(sys.argv[1]))\nEOF`);
+    expect(r.stdout).toBe("x\n'a  b'");
+  });
+
+  it("a ';' inside quotes before the heredoc is not a separator", async () => {
+    const r = await run(`echo "a;b" && python3 - <<'EOF'\nprint("x")\nEOF`);
+    expect(r.stdout).toBe("a;b\nx");
   });
 });
