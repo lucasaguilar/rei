@@ -95,7 +95,7 @@ export function createProviderForMode(
 }
 
 /** Env-var prefix per provider. Not uniform (HF, LLM_STUDIO), so it's mapped explicitly. */
-const PROVIDER_ENV_PREFIX: Record<string, string> = {
+export const PROVIDER_ENV_PREFIX: Readonly<Record<string, string>> = {
   ollama: "OLLAMA",
   openrouter: "OPENROUTER",
   groq: "GROQ",
