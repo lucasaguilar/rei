@@ -11,19 +11,26 @@ import { getVersionLine } from "../../cli/version.js";
 const MODE_RE = /^\/mode\s+(\S+)$/;
 
 /**
- * System / misc commands: /mode · /clear · /tdd · /index · /reloadprompts · /help.
+ * The exact names this handler owns. Exported so a test can check each one is listed in
+ * COMMANDS: /help and tab completion read only COMMANDS, so a name matched here but missing
+ * there works yet stays undiscoverable (that is how /env and /reloadprompts went missing).
+ */
+export const MISC_COMMAND_NAMES = [
+  "/reloadprompts",
+  "/clear",
+  "/tdd",
+  "/index",
+  "/help",
+  "/version",
+  "/env",
+] as const;
+
+/**
+ * System / misc commands: /mode · /clear · /tdd · /index · /reloadprompts · /help · /version · /env.
  * Extracted verbatim from menu-command-processor (Phase 1 of the refactor — no behavior change).
  */
 export const miscCommands: CommandHandler = {
-  match: (c) =>
-    c === "/reloadprompts" ||
-    c === "/clear" ||
-    c === "/tdd" ||
-    c === "/index" ||
-    c === "/help" ||
-    c === "/version" ||
-    c === "/env" ||
-    MODE_RE.test(c),
+  match: (c) => (MISC_COMMAND_NAMES as readonly string[]).includes(c) || MODE_RE.test(c),
 
   run: ({ command: trimmed, session, workspacePath, onStatus, onLiveStatus }): CommandResult => {
     if (trimmed === "/reloadprompts") {
