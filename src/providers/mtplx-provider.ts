@@ -17,12 +17,12 @@ import {
 /**
  * MTPLX provider — thin wrapper around the OpenAI-compatible base.
  *
- * Customiza exclusivamente:
- *   - Prefijo de env vars (MTPLX_*)
- *   - URL base default (localhost:8000/v1)
- *   - API key default ("") — MTPLX no requiere auth por defecto
+ * Customizes only:
+ *   - Env var prefix (MTPLX_*)
+ *   - Default base URL (localhost:8000/v1)
+ *   - Default API key ("") — MTPLX requires no auth by default
  *
- * Todo lo demás (streaming, tool calling, reasoning, penalties) es manejado por la clase base.
+ * Everything else (streaming, tool calling, reasoning, penalties) is handled by the base class.
  */
 export class MtplxProvider extends OpenAiCompatibleProvider {
   protected samplingEnvPrefix = "MTPLX";
@@ -33,10 +33,10 @@ export class MtplxProvider extends OpenAiCompatibleProvider {
       params?.baseUrl ?? process.env.MTPLX_BASE_URL ?? DEFAULT_MTPLX_BASE_URL,
     );
     this.apiKey = params?.apiKey ?? process.env.MTPLX_API_KEY ?? "";
-    // MTPLX SÍ reenvía chat_template_kwargs al template (verificado: enable_thinking:false apagó el
-    // thinking por completo, reasoning_tokens=0). Es la única vía para mandarle a Qwen3.8 el nivel
-    // de razonamiento, porque es una variable del template y no un parámetro del motor.
-    // Se puede desactivar con MTPLX_TEMPLATE_KWARGS=false si el server cambia de comportamiento.
+    // MTPLX DOES forward chat_template_kwargs to the template (verified: enable_thinking:false turned
+    // thinking off completely, reasoning_tokens=0). It is the only way to send Qwen3.8 its reasoning
+    // level, because that is a template variable, not an engine parameter.
+    // Can be disabled with MTPLX_TEMPLATE_KWARGS=false if the server's behaviour changes.
     this.forwardsTemplateKwargs = forwardsTemplateKwargsFromEnv("MTPLX", true);
     this.model = params?.model ?? process.env.MTPLX_MODEL ?? "";
     this.requestTimeoutMs = parseRequestTimeoutMs(

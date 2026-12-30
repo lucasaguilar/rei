@@ -8,15 +8,15 @@ import { getEmbedderId } from "./embedder.js";
 const LEGACY_EMBEDDER_ID = "xenova:Xenova/all-MiniLM-L6-v2";
 
 export interface VectorMetadata {
-  id: string; // identifcador único (ej. filePath + nodeName)
-  filePath: string; // Ruta relativa dentro del workspace
+  id: string; // unique identifier (e.g. filePath + nodeName)
+  filePath: string; // path relative to the workspace
   nodeType: string; // 'function', 'class', 'interface', 'file_chunk'
-  nodeName: string; // Nombre de la clase o función
+  nodeName: string; // name of the class or function
   startLine: number;
   endLine: number;
-  content?: string; // Texto original para recuperación RAG
-  fileHash?: string; // Para evitar rediseñar nodos no modificados (futuro)
-  dependencies?: string[]; // Lista de archivos importados por este nodo
+  content?: string; // original text, used for RAG retrieval
+  fileHash?: string; // to avoid re-embedding unchanged nodes (future)
+  dependencies?: string[]; // files imported by this node
 }
 
 export interface VectorRecord {
@@ -30,16 +30,16 @@ export interface VectorSearchResult {
 }
 
 /**
- * Base de Datos Vectorial Nativa y Aislada.
- * Utiliza JSON flat files, lo cual es inmensamente rápido en Node.js (V8)
- * para repositorios con <10.000 nodos (Vectores flotantes).
+ * Native, isolated vector database.
+ * Uses flat JSON files, which is very fast in Node.js (V8)
+ * for repositories with fewer than 10,000 nodes (float vectors).
  */
 export class VectorStore {
   private records: VectorRecord[] = [];
   private storePath: string;
 
   constructor(workspacePath: string) {
-    // Aislamiento: El índice semántico vive SOLO dentro de <workspace>/.rei/
+    // Isolation: the semantic index lives ONLY inside <workspace>/.rei/
     const reiDir = path.join(workspacePath, ".rei");
     this.storePath = path.join(reiDir, "rag-index.json");
     if (!existsSync(reiDir)) {
@@ -80,11 +80,11 @@ export class VectorStore {
   }
 
   /**
-   * Persiste la base vectorial a disco de forma atómica.
+   * Persists the vector store to disk atomically.
    */
   async save(): Promise<void> {
     try {
-      // Escribir en un temp y luego renombrar previene corrupción. Stamp the embedder id so a
+      // Writing to a temp file and then renaming it prevents corruption. Stamp the embedder id so a
       // later embedder change invalidates this index (see load()).
       const tmpPath = `${this.storePath}.tmp`;
       const payload = JSON.stringify({
@@ -102,7 +102,7 @@ export class VectorStore {
   }
 
   /**
-   * Inserta o actualiza un embedding para un nodo semántico del workspace.
+   * Inserts or updates the embedding for a semantic node of the workspace.
    */
   upsert(metadata: VectorMetadata, vector: number[]): void {
     const existingIndex = this.records.findIndex(
@@ -124,14 +124,14 @@ export class VectorStore {
       score: this.cosineSimilarity(queryVector, r.vector),
     }));
 
-    // Ordenar de mayor (1.0) a menor similitud
+    // Sort by descending similarity (1.0 first)
     results.sort((a, b) => b.score - a.score);
 
     return results.slice(0, topK);
   }
 
   /**
-   * Similitud de Coseno Rápida (Producto Punto sobre Magnitudes).
+   * Fast cosine similarity (dot product over magnitudes).
    */
   private cosineSimilarity(a: number[], b: number[]): number {
     let dotProduct = 0;
@@ -158,15 +158,15 @@ export class VectorStore {
   }
 
   /**
-   * Elimina todos los embeddings asociados a un archivo específico.
-   * Utilizado para limpieza antes de actualizaciones incrementales.
+   * Removes every embedding associated with a specific file.
+   * Used for cleanup before incremental updates.
    */
   deleteByFilePath(filePath: string): void {
     this.records = this.records.filter((r) => r.metadata.filePath !== filePath);
   }
 
   /**
-   * Elimina todos los registros de la base de datos, tanto en memoria como en disco.
+   * Removes every record from the store, both in memory and on disk.
    */
   async clearAll(): Promise<void> {
     this.records = [];
@@ -174,13 +174,13 @@ export class VectorStore {
   }
 
   /**
-   * Garbage Collector inteligente: Elimina todos los registros cuyos archivos ya no existen.
+   * Smart garbage collector: removes every record whose file no longer exists.
    */
   async cleanupStaleFiles(activePaths: Set<string>): Promise<void> {
     const initialCount = this.records.length;
     this.records = this.records.filter(
       (r) =>
-        // Mantenemos el registro si es un chunk genérico sin path, o si su path aún existe
+        // Keep the record if it is a generic chunk with no path, or if its path still exists
         !r.metadata.filePath || activePaths.has(r.metadata.filePath),
     );
     const removed = initialCount - this.records.length;
