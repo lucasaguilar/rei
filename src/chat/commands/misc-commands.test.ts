@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { miscCommands } from "./misc-commands.js";
+import { miscCommands, MISC_COMMAND_NAMES } from "./misc-commands.js";
+import { COMMANDS } from "../../cli/constants/chat.constants.js";
 import type { ChatSession } from "../types.js";
 import type { ModelProvider } from "../../providers/model-provider.js";
 
@@ -24,6 +25,19 @@ describe("miscCommands handler", () => {
     expect(miscCommands.match("/mode agent")).toBe(true);
     expect(miscCommands.match("/mode")).toBe(false); // no arg → legacy fallback
     expect(miscCommands.match("/ask-document x q")).toBe(false);
+  });
+
+  it("matches every name in MISC_COMMAND_NAMES", () => {
+    for (const name of MISC_COMMAND_NAMES) {
+      expect(miscCommands.match(name), name).toBe(true);
+    }
+  });
+
+  it("every MISC_COMMAND_NAMES entry is listed in COMMANDS (help + tab completion)", () => {
+    // Same first-token rule as RESERVED_COMMAND_NAMES, so "/mode ask" counts as "/mode".
+    const listed = new Set(COMMANDS.map((c) => c.command.split(/\s+/)[0]));
+    const missing = MISC_COMMAND_NAMES.filter((name) => !listed.has(name));
+    expect(missing).toEqual([]);
   });
 
   it("/help returns the command list", async () => {
