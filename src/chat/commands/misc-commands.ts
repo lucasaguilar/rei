@@ -7,6 +7,7 @@ import { generateRepoMap } from "../../tools/repo-map-generator.js";
 import { startIndexingWorker } from "../../context/rag/rag-indexer.js";
 import { getHelpText } from "../../cli/constants/chat.constants.js";
 import { getVersionLine } from "../../cli/version.js";
+import { formatReiEnv } from "./env-listing.js";
 
 const MODE_RE = /^\/mode\s+(\S+)$/;
 
@@ -143,18 +144,7 @@ export const miscCommands: CommandHandler = {
     }
 
     if (trimmed === "/env") {
-      const ollamaVars = Object.entries(process.env)
-        .filter(([key]) => key.startsWith("OLLAMA"))
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, value]) => `${key}=${value ?? ""}`);
-
-      if (ollamaVars.length === 0) {
-        return { success: true, response: "[REI] No OLLAMA environment variables found." };
-      }
-      return {
-        success: true,
-        response: `[REI] OLLAMA environment variables:\n${ollamaVars.join("\n")}`,
-      };
+      return { success: true, response: formatReiEnv(process.env) };
     }
 
     // Unreachable: match() guarantees one of the branches above handled it.

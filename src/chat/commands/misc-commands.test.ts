@@ -39,6 +39,37 @@ describe("miscCommands handler", () => {
     expect(r.response).toContain("activated");
   });
 
+  describe("/env", () => {
+    const keys = [
+      "OLLAMA_MODEL",
+      "OPENROUTER_API_KEY",
+      "MODEL_PROVIDER",
+      "REI_ALLOW_SENSITIVE_READS",
+    ] as const;
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    afterEach(() => {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    });
+
+    it("lists REI variables grouped, with secrets masked", async () => {
+      delete process.env.REI_ALLOW_SENSITIVE_READS;
+      process.env.OLLAMA_MODEL = "qwen3.8-27b";
+      process.env.OPENROUTER_API_KEY = "sk-or-v1-abcdefghijklmnop";
+      process.env.MODEL_PROVIDER = "ollama";
+
+      expect(miscCommands.match("/env")).toBe(true);
+      const r = await miscCommands.run(ctx("/env"));
+      expect(r.success).toBe(true);
+      expect(r.response).toContain("Provider selection:");
+      expect(r.response).toContain("ollama (OLLAMA_*):");
+      expect(r.response).toContain("OPENROUTER_API_KEY=***REI-MASKED***");
+      expect(r.response).not.toContain("sk-or-v1-abcdefghijklmnop");
+    });
+  });
+
   it("/mode rejects an invalid mode", async () => {
     const r = await miscCommands.run(ctx("/mode banana"));
     expect(r.success).toBe(false);
