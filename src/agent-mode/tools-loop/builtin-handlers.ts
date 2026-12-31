@@ -25,6 +25,7 @@ import {
   confirmGitMutantEnabled,
   describeDestructive,
   describeGitMutant,
+  formatForConfirm,
 } from "./command-gates.js";
 import { describeCommandImpact } from "./command-impact.js";
 
@@ -183,7 +184,7 @@ export async function handleRunCommand(
     const { value } = await (ctx.elicit ?? nonInteractiveElicit)({
       id: newElicitationId(),
       kind: "confirm",
-      message: `⚠️  This command will ${all}:\n    ${cmd}\n${impact}Run it?`,
+      message: `⚠️  This command will ${all}:\n${formatForConfirm(cmd)}\n${impact}Run it?`,
       default: "no",
     });
     if (value !== "yes") {
@@ -212,7 +213,7 @@ export async function handleRunCommand(
     const { value } = await (ctx.elicit ?? nonInteractiveElicit)({
       id: newElicitationId(),
       kind: "confirm",
-      message: `🔀  This command will ${gitMutant}:\n    ${cmd}\n${impact}Run it?`,
+      message: `🔀  This command will ${gitMutant}:\n${formatForConfirm(cmd)}\n${impact}Run it?`,
       default: "no",
     });
     if (value !== "yes") {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeDestructive } from "./command-gates.js";
+import { describeDestructive, describeGitMutant } from "./command-gates.js";
 
 // Each of these loses data or cannot be undone, and ran without a confirm before: the destructive
 // gate only knew rm, git reset --hard, git clean -f and git checkout --.
@@ -78,6 +78,33 @@ describe("describeDestructive — extended patterns", () => {
   for (const cmd of MUST_NOT_CONFIRM) {
     it(`does not confirm: ${cmd}`, () => {
       expect(describeDestructive(cmd)).toBeNull();
+    });
+  }
+});
+
+describe("describeGitMutant — hyphenated subcommands", () => {
+  // `\b` matches before a hyphen, so read-only plumbing was announced as "will merge branches".
+  for (const cmd of [
+    "git merge-base --is-ancestor 8dedffa HEAD && echo SI || echo NO",
+    "echo; git merge-base main HEAD",
+    "git merge-tree main feature/x",
+    "git commit-graph verify",
+  ]) {
+    it(`does not confirm: ${cmd}`, () => {
+      expect(describeGitMutant(cmd)).toBeNull();
+    });
+  }
+
+  for (const [cmd, why] of [
+    ["git merge feature/x", /merge branches/],
+    ["git merge", /merge branches/],
+    ["git merge;git status", /merge branches/],
+    ["git merge-base main HEAD && git merge feature/x", /merge branches/],
+    // Hyphenated but NOT read-only: it writes the result into its first argument.
+    ["git merge-file a.ts base.ts b.ts", /merge into a file or the index/],
+  ] as Array<[string, RegExp]>) {
+    it(`confirms: ${cmd}`, () => {
+      expect(describeGitMutant(cmd)).toMatch(why);
     });
   }
 });

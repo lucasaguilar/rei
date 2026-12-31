@@ -3,6 +3,7 @@
  * get a confirm, and the one-line description of what they do. What the command will TOUCH (files,
  * push target) is command-impact.ts.
  */
+import { examinedText, formatSteps, splitCommand } from "./command-steps.js";
 
 // Deterministic safety gate: commands that DELETE or DISCARD data get an explicit user confirm
 // before running (the model may issue them without realising the cost). This complements the HARD
@@ -12,7 +13,7 @@
 //
 // Every pattern is paired with a false-positive case in command-gates.test.ts: a gate that fires on
 // routine work (`2>&1`, `>> log`, `git stash pop`) gets switched off, and then protects nothing.
-const DESTRUCTIVE_PATTERNS: Array<{ test: RegExp; describe: string }> = [
+const DESTRUCTIVE_PATTERNS: Pattern[] = [
   // The lookbehind leaves `docker rm` / `docker volume rm` to the docker entry: they delete
   // containers, not files, and the prompt should say which.
   {
@@ -60,13 +61,37 @@ const DESTRUCTIVE_PATTERNS: Array<{ test: RegExp; describe: string }> = [
   },
 ];
 
+type Pattern = { test: RegExp; describe: string };
+
+// Options between `git` and its subcommand. The patterns expect the two together, so
+// `git -C ../other push` ran without a confirm.
+const GIT_GLOBAL_OPTIONS =
+  /\bgit(\s+(-C|-c|--git-dir|--work-tree|--namespace)(\s+|=)('[^']*'|"[^"]*"|\$\([^)]*\)|[^\s'"])+|\s+(-p|-P|--paginate|--no-pager|--bare|--no-optional-locks))+(?=\s)/g;
+
+function matches(text: string, patterns: Pattern[]): string[] {
+  // Both forms: dropping the options must only ever ADD a match, never lose one.
+  const plain = text.replace(GIT_GLOBAL_OPTIONS, "git");
+  return patterns.filter((p) => p.test.test(text) || p.test.test(plain)).map((p) => p.describe);
+}
+
 /**
  * Every matching description, joined. First-match-wins hid the rest of a chain: for
  * `git add -A && git commit && git push` the user was told "create a commit" and never "push".
  */
-function describeAll(cmd: string, patterns: Array<{ test: RegExp; describe: string }>): string | null {
-  const hits = [...new Set(patterns.filter((p) => p.test.test(cmd)).map((p) => p.describe))];
-  return hits.length > 0 ? hits.join(" + ") : null;
+function describeAll(cmd: string, patterns: Pattern[]): string | null {
+  const steps = splitCommand(cmd);
+  const found = steps
+    ? steps.flatMap((_, i) => matches(examinedText(steps, i), patterns))
+    : matches(cmd, patterns);
+  return found.length > 0 ? [...new Set(found)].join(" + ") : null;
+}
+
+/** The command as the confirm shows it: a chain goes one step per line, with the risky ones marked. */
+export function formatForConfirm(cmd: string): string {
+  const steps = splitCommand(cmd);
+  if (!steps || steps.length < 2) return `    ${cmd}`;
+  const all = [...DESTRUCTIVE_PATTERNS, ...GIT_MUTANT_PATTERNS];
+  return formatSteps(steps, (i) => matches(examinedText(steps, i), all).length > 0);
 }
 
 /** Returns a human description if the command destroys/discards data, else null. */
@@ -85,13 +110,17 @@ export function confirmDestructiveEnabled(): boolean {
 // `git clean -f` and `git checkout --` are ALSO destructive — the stronger destructive gate
 // catches them first, so this one is skipped for them (no double prompt). See
 // docs/intent-router-spec.md — "deterministic gates".
-const GIT_MUTANT_PATTERNS: Array<{ test: RegExp; describe: string }> = [
-  { test: /(^|[\s;&|])git\s+commit\b/, describe: "create a commit" },
-  { test: /(^|[\s;&|])git\s+push\b/, describe: "push to the remote (affects others)" },
-  { test: /(^|[\s;&|])git\s+merge\b/, describe: "merge branches" },
-  { test: /(^|[\s;&|])git\s+rebase\b/, describe: "rewrite history via rebase" },
-  { test: /(^|[\s;&|])git\s+reset\b/, describe: "move the branch pointer (git reset)" },
-  { test: /(^|[\s;&|])git\s+clean\b/, describe: "delete untracked files (git clean)" },
+//
+// Subcommands end in `(?![\w-])`, not `\b`: `\b` also matches before a hyphen, which announced the
+// read-only `git merge-base` as "will merge branches".
+const GIT_MUTANT_PATTERNS: Pattern[] = [
+  { test: /(^|[\s;&|])git\s+commit(?![\w-])/, describe: "create a commit" },
+  { test: /(^|[\s;&|])git\s+push(?![\w-])/, describe: "push to the remote (affects others)" },
+  { test: /(^|[\s;&|])git\s+merge(?![\w-])/, describe: "merge branches" },
+  { test: /(^|[\s;&|])git\s+merge-(file|index|one-file)\b/, describe: "merge into a file or the index" },
+  { test: /(^|[\s;&|])git\s+rebase(?![\w-])/, describe: "rewrite history via rebase" },
+  { test: /(^|[\s;&|])git\s+reset(?![\w-])/, describe: "move the branch pointer (git reset)" },
+  { test: /(^|[\s;&|])git\s+clean(?![\w-])/, describe: "delete untracked files (git clean)" },
   { test: /(^|[\s;&|])git\s+checkout\s+(--|\.(?:\s|$))/, describe: "discard local changes (git checkout)" },
 ];
 
