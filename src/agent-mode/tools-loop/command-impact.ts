@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { splitCommand } from "./command-steps.js";
 
 /**
  * What a gated command will TOUCH, for the confirm question. The gate used to show only a canned
@@ -28,8 +29,8 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 /** The segments of a shell chain, so `git add -A` in one segment and `git commit` in another are
  *  both seen. Not a shell parser — it only needs to find git/rm invocations. */
 function segments(cmd: string): string[][] {
-  return cmd
-    .split(/&&|\|\||;|\|/)
+  const steps = splitCommand(cmd)?.map((s) => s.text) ?? cmd.split(/&&|\|\||;|\|/);
+  return steps
     .map((s) => s.trim().split(/\s+/).filter(Boolean))
     .filter((t) => t.length > 0);
 }

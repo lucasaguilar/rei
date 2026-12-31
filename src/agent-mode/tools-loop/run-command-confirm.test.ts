@@ -116,4 +116,22 @@ describe("run_command confirm — what the command will touch", () => {
     expect(msg).toContain("git commit -m 'x'");
     expect(msg).toContain("Run it?");
   });
+
+  it("shows a chain one step per line and marks the risky one", async () => {
+    const msg = await promptFor("echo '=== a ==='; git fetch 2>&1 | tail -3 && git merge x; ls");
+    expect(msg).toContain(
+      [
+        "    echo '=== a ===' ;",
+        "    git fetch 2>&1 |",
+        "    tail -3 &&",
+        "  → git merge x ;",
+        "    ls",
+      ].join("\n"),
+    );
+  });
+
+  it("shows the raw command when it cannot be split with certainty", async () => {
+    const cmd = "echo $(date); git merge x";
+    expect(await promptFor(cmd)).toContain(`    ${cmd}\n`);
+  });
 });
