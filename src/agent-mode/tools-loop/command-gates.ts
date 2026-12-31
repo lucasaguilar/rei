@@ -85,13 +85,17 @@ export function confirmDestructiveEnabled(): boolean {
 // `git clean -f` and `git checkout --` are ALSO destructive — the stronger destructive gate
 // catches them first, so this one is skipped for them (no double prompt). See
 // docs/intent-router-spec.md — "deterministic gates".
+//
+// Subcommands end in `(?![\w-])`, not `\b`: `\b` also matches before a hyphen, which announced the
+// read-only `git merge-base` as "will merge branches".
 const GIT_MUTANT_PATTERNS: Array<{ test: RegExp; describe: string }> = [
-  { test: /(^|[\s;&|])git\s+commit\b/, describe: "create a commit" },
-  { test: /(^|[\s;&|])git\s+push\b/, describe: "push to the remote (affects others)" },
-  { test: /(^|[\s;&|])git\s+merge\b/, describe: "merge branches" },
-  { test: /(^|[\s;&|])git\s+rebase\b/, describe: "rewrite history via rebase" },
-  { test: /(^|[\s;&|])git\s+reset\b/, describe: "move the branch pointer (git reset)" },
-  { test: /(^|[\s;&|])git\s+clean\b/, describe: "delete untracked files (git clean)" },
+  { test: /(^|[\s;&|])git\s+commit(?![\w-])/, describe: "create a commit" },
+  { test: /(^|[\s;&|])git\s+push(?![\w-])/, describe: "push to the remote (affects others)" },
+  { test: /(^|[\s;&|])git\s+merge(?![\w-])/, describe: "merge branches" },
+  { test: /(^|[\s;&|])git\s+merge-(file|index|one-file)\b/, describe: "merge into a file or the index" },
+  { test: /(^|[\s;&|])git\s+rebase(?![\w-])/, describe: "rewrite history via rebase" },
+  { test: /(^|[\s;&|])git\s+reset(?![\w-])/, describe: "move the branch pointer (git reset)" },
+  { test: /(^|[\s;&|])git\s+clean(?![\w-])/, describe: "delete untracked files (git clean)" },
   { test: /(^|[\s;&|])git\s+checkout\s+(--|\.(?:\s|$))/, describe: "discard local changes (git checkout)" },
 ];
 
