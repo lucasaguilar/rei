@@ -123,10 +123,11 @@ export function getMaxOutputTokens(): number {
 /**
  * Maximum iterations of the agent tool-calling loop within a single turn. A safety net, not a task
  * budget: at 12 ordinary coding tasks ran out (the same model needed a median of 30 turns on
- * SWE-bench). Runaway loops have their own guards (no-produce, blocked-repeat, cyclic-repetition).
+ * SWE-bench), and 150 is what the clean rei-bench run measured (37/50). Runaway loops have their own
+ * guards (no-produce, blocked-repeat, cyclic-repetition).
  */
 export function getMaxTurns(): number {
-  return positiveInt(process.env.REI_MAX_TURNS, 50);
+  return positiveInt(process.env.REI_MAX_TURNS, 150);
 }
 
 /** Whether the orchestrator may delegate to isolated-context sub-agents (the `delegate` tool).
