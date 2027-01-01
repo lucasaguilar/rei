@@ -1226,14 +1226,14 @@ async function main() {
     }
 
     // ── Step 5b: agent behavior & telemetry (all providers) ────────────────
-    // REI_MAX_TURNS — propose a higher cap than the built-in default (12 is too low for real
-    // agent work). Carried through if already set in the env.
+    // REI_MAX_TURNS — proposes the built-in default (150). Carried through if already set in the
+    // env, so an old low value (12 was the default once) survives a re-run of the wizard.
     if (process.env.REI_MAX_TURNS !== undefined) {
         envVars.REI_MAX_TURNS = process.env.REI_MAX_TURNS;
     } else {
         const turns = await text({
             message: 'REI_MAX_TURNS (agent tool-loop iterations per turn):',
-            initialValue: last.maxTurns ?? '50',
+            initialValue: last.maxTurns ?? '150',
             validate: v => (/^\d+$/.test(v.trim()) && +v > 0) ? undefined : 'Enter a positive integer',
         });
         if (isCancel(turns)) { cancel('Cancelled'); process.exit(0); }
