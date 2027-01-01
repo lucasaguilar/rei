@@ -26,12 +26,19 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout;
 }
 
+/** `(rm a)` → `rm a`. Chains are split inside the parentheses, so one side may be missing. */
+function withoutSubshell(segment: string): string {
+  const s = segment.trim().replace(/^[(\s]+/, "");
+  const unopened = s.split(")").length - s.split("(").length;
+  return unopened > 0 ? s.replace(/[)\s]+$/, "") : s;
+}
+
 /** The segments of a shell chain, so `git add -A` in one segment and `git commit` in another are
  *  both seen. Not a shell parser — it only needs to find git/rm invocations. */
 function segments(cmd: string): string[][] {
   const steps = splitCommand(cmd)?.map((s) => s.text) ?? cmd.split(/&&|\|\||;|\|/);
   return steps
-    .map((s) => s.trim().split(/\s+/).filter(Boolean))
+    .map((s) => withoutSubshell(s).split(/\s+/).filter(Boolean))
     .filter((t) => t.length > 0);
 }
 
