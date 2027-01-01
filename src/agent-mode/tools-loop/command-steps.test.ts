@@ -57,4 +57,32 @@ describe("gates judge each step, not the whole string", () => {
   ] as Array<[string, RegExp]>) {
     it(`still confirms: ${JSON.stringify(cmd)}`, () => expect(risk(cmd)).toMatch(why));
   }
+
+  // Glued to `(` or a backtick, a command still runs: these went through without a confirm.
+  for (const [cmd, why] of [
+    ["(rm a.txt)", /delete/],
+    ["(git push)", /push/],
+    ["(git -C ../other push)", /push/],
+    ["(git commit -m x)", /commit/],
+    ["cd x && (git merge y)", /merge/],
+    ["((rm a.txt))", /delete/],
+    ["echo $(rm a.txt)", /delete/],
+    ['echo "$(git push)"', /push/],
+    ["echo `rm a.txt`", /delete/],
+    ["(find . -name '*.log' -delete)", /delete/],
+    ["(npm publish)", /publish/],
+    ["(docker rm -f web)", /docker/],
+    ["(kubectl delete pod x)", /kubectl/],
+    ['(psql -c "DROP TABLE users")', /SQL/],
+  ] as Array<[string, RegExp]>) {
+    it(`confirms: ${cmd}`, () => expect(risk(cmd)).toMatch(why));
+  }
+
+  for (const cmd of ["(git status)", "(cd x && ls)", "echo $(git merge-base a b)", "(docker ps)", "echo '(rm x)'"]) {
+    it(`does not confirm: ${cmd}`, () => expect(risk(cmd)).toBeNull());
+  }
+
+  it("names docker, not files, for a parenthesized docker rm", () => {
+    expect(risk("(docker rm -f web)")).not.toMatch(/file/);
+  });
 });

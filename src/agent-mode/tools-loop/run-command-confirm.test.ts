@@ -134,4 +134,12 @@ describe("run_command confirm — what the command will touch", () => {
     const cmd = "echo $(date); git merge x";
     expect(await promptFor(cmd)).toContain(`    ${cmd}\n`);
   });
+
+  it("lists the files of an rm inside parentheses", async () => {
+    write("a.tmp", "");
+    write("b(1).tmp", "");
+    expect(await promptFor("(rm a.tmp)")).toMatch(/Files \(1\):\n {4}a\.tmp/);
+    expect(await promptFor("(ls && rm a.tmp)")).toMatch(/Files \(1\):\n {4}a\.tmp/);
+    expect(await promptFor("rm 'b(1).tmp'")).toContain("    b(1).tmp\n");
+  });
 });
